@@ -1,0 +1,224 @@
+/* ============================================================
+   QwickCall Enterprise SaaS — Component & Layout Utilities
+   Quiet Luxury Palette: Warm Off-Whites, Deep Espresso, Cognac
+   ============================================================ */
+
+/* ── Smooth Fade and Scale Animations ── */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalBackdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalContentZoom {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes pulseGlow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 24, 21, 0.65);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: modalBackdropFade 0.2s ease-out;
+}
+
+.modal-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 20px 45px -10px rgba(35, 25, 15, 0.18), 0 0 1px 1px rgba(35, 25, 15, 0.05);
+  width: 100%;
+  max-width: 520px;
+  padding: 24px;
+  position: relative;
+  animation: modalContentZoom 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── Live Pulse Indicators ── */
+.live-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--emerald);
+  box-shadow: 0 0 0 0 rgba(42, 92, 64, 0.6);
+  animation: pulseGlow 2s infinite ease-in-out;
+  display: inline-block;
+}
+
+.live-pulse-dot.amber {
+  background: #D97706;
+  box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.6);
+}
+
+.live-pulse-dot.rose {
+  background: var(--rose);
+}
+
+/* ── SaaS Empty States ── */
+.empty-state-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 48px 24px;
+  background: var(--bg-card);
+  border: 1px dashed var(--border);
+  border-radius: 16px;
+  margin: 16px 0;
+}
+
+.empty-state-icon {
+  font-size: 2.5rem;
+  margin-bottom: 14px;
+  opacity: 0.85;
+}
+
+.empty-state-title {
+  font-size: 1.05rem;
+  font-weight: 750;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+
+.empty-state-desc {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  max-width: 440px;
+  margin-bottom: 18px;
+  line-height: 1.5;
+}
+
+/* ── Interactive Form Controls ── */
+.form-input-pill {
+  width: 100%;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  outline: none;
+  transition: all 0.16s ease;
+  font-family: inherit;
+}
+
+.form-input-pill:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px rgba(140, 94, 60, 0.12);
+}
+
+/* ── Mobile Sidebar Toggle, Backdrop & Responsive Layouts ── */
+.hamburger-toggle-btn {
+  display: none;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 1.1rem;
+  color: var(--text-primary);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.hamburger-toggle-btn:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-focus);
+}
+
+.sidebar-mobile-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 24, 21, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  z-index: 999;
+  animation: modalBackdropFade 0.2s ease-out;
+}
+
+@media (max-width: 1024px) {
+  .hamburger-toggle-btn {
+    display: inline-flex;
+  }
+
+  .app-sidebar {
+    position: fixed;
+    left: -280px;
+    top: 0;
+    bottom: 0;
+    z-index: 1000;
+    transition: left 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .app-sidebar.open {
+    left: 0;
+    box-shadow: 12px 0 36px rgba(35, 25, 15, 0.22);
+  }
+
+  .app-main {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+
+  /* Responsive 12-column Grid Collapse */
+  .responsive-grid-12 {
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  .responsive-grid-12 > div {
+    grid-column: span 12 !important;
+    width: 100% !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .app-topbar {
+    padding: 0 14px !important;
+    height: auto !important;
+    min-height: 56px;
+  }
+
+  .topbar-breadcrumb .crumb-root,
+  .topbar-breadcrumb .crumb-sep {
+    display: none;
+  }
+
+  .topbar-badge-pill {
+    display: none !important;
+  }
+}

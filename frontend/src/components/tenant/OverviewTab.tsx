@@ -4,7 +4,7 @@ import { apiClient } from '../../services/api';
 import type { CallRecord, Lead, Agent, AnalyticsMetrics } from '../../types';
 
 export const OverviewTab: React.FC = () => {
-  const { currentTenant, allTenants, switchTenant, setActiveView, setIsTestCallModalOpen, showToast } = useApp();
+  const { currentTenant, allTenants, switchTenant, setActiveView, setIsTestCallModalOpen, showToast, session } = useApp();
   const [calls, setCalls] = useState<CallRecord[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -139,15 +139,15 @@ export const OverviewTab: React.FC = () => {
   const getStatusBadge = (status: string) => {
     switch (status?.toLowerCase()) {
       case 'hot':
-        return <span className="badge badge-rose">🔥 Hot Lead</span>;
+        return <span className="badge badge-rose">Hot Lead</span>;
       case 'warm':
-        return <span className="badge badge-amber">⚡ Warm / Follow-up</span>;
+        return <span className="badge badge-amber">Warm / Follow-up</span>;
       case 'callback':
-        return <span className="badge badge-indigo">📞 Callback</span>;
+        return <span className="badge badge-indigo">Callback</span>;
       case 'converted':
-        return <span className="badge badge-emerald">✅ Converted</span>;
+        return <span className="badge badge-emerald">Converted</span>;
       default:
-        return <span className="badge badge-cyan">❄️ Cold</span>;
+        return <span className="badge badge-cyan">Cold</span>;
     }
   };
 
@@ -170,7 +170,7 @@ export const OverviewTab: React.FC = () => {
               fontWeight: 800,
               fontSize: '1.4rem',
               color: 'var(--brown)',
-              boxShadow: '0 2px 8px rgba(140,94,60,0.12)',
+              boxShadow: 'none',
             }}
           >
             {currentTenant.name ? currentTenant.name.charAt(0).toUpperCase() : 'Q'}
@@ -233,7 +233,7 @@ export const OverviewTab: React.FC = () => {
                   gap: '8px',
                 }}
               >
-                <span>🔋 Talktime:</span>
+                <span>Talktime:</span>
                 <strong style={{ fontSize: '1.02rem', fontFamily: 'var(--font-mono)' }}>
                   ₹{(currentTenant.wallet_balance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </strong>
@@ -254,7 +254,7 @@ export const OverviewTab: React.FC = () => {
                   height: '30px',
                 }}
               >
-                ⚡ Recharge Talktime
+                Recharge Talktime
               </button>
             </div>
           </div>
@@ -262,33 +262,35 @@ export const OverviewTab: React.FC = () => {
 
         {/* CONTROLS */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <label style={{ fontSize: '0.78rem', fontWeight: 750, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Workspace:
-            </label>
-            <select
-              className="form-control"
-              style={{ minWidth: '200px', fontWeight: 650, fontSize: '0.84rem', padding: '6px 10px', height: '34px' }}
-              value={currentTenant.tenant_id}
-              onChange={(e) => {
-                switchTenant(e.target.value);
-                showToast(`Switched workspace to ${e.target.value}`, 'info');
-              }}
-            >
-              {allTenants.map((t) => (
-                <option key={t.tenant_id} value={t.tenant_id}>
-                  {t.name || t.tenant_id}
-                </option>
-              ))}
-            </select>
-          </div>
+          {session?.role !== 'tenant' && allTenants.length > 1 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <label style={{ fontSize: '0.78rem', fontWeight: 750, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Workspace:
+              </label>
+              <select
+                className="form-control"
+                style={{ minWidth: '200px', fontWeight: 650, fontSize: '0.84rem', padding: '6px 10px', height: '34px' }}
+                value={currentTenant.tenant_id}
+                onChange={(e) => {
+                  switchTenant(e.target.value);
+                  showToast(`Switched workspace to ${e.target.value}`, 'info');
+                }}
+              >
+                {allTenants.map((t) => (
+                  <option key={t.tenant_id} value={t.tenant_id}>
+                    {t.name || t.tenant_id}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <button
             type="button"
             className="btn btn-outline btn-sm"
             onClick={() => setActiveView('agents')}
-            style={{ fontSize: '0.82rem', padding: '6px 12px', borderColor: 'rgba(140,94,60,0.3)', color: 'var(--brown)', fontWeight: 650, height: '34px' }}
+            style={{ fontSize: '0.82rem', padding: '6px 12px', borderColor: 'rgba(0, 102, 204, 0.3)', color: 'var(--brown)', fontWeight: 650, height: '34px' }}
           >
-            🤖 Agents ({agents.length})
+            Agents ({agents.length})
           </button>
           <button
             type="button"
@@ -296,7 +298,7 @@ export const OverviewTab: React.FC = () => {
             onClick={() => setActiveView('telephony')}
             style={{ fontSize: '0.82rem', padding: '6px 12px', fontWeight: 650, height: '34px' }}
           >
-            ⚙️ Manage DIDs
+            Manage DIDs
           </button>
         </div>
       </div>
@@ -307,10 +309,10 @@ export const OverviewTab: React.FC = () => {
         style={{
           marginBottom: '18px',
           background: '#FFFFFF',
-          border: '1px solid rgba(140, 94, 60, 0.25)',
+          border: '1px solid rgba(0, 102, 204, 0.25)',
           borderRadius: '14px',
           padding: '12px 18px',
-          boxShadow: '0 2px 8px rgba(140, 94, 60, 0.05)',
+          boxShadow: 'none',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -320,7 +322,7 @@ export const OverviewTab: React.FC = () => {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '1.3rem' }}>📞</span>
+            <span style={{ fontSize: '1.3rem' }}></span>
             <div>
               <div style={{ fontSize: '0.72rem', fontWeight: 750, color: 'var(--brown)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Inbound DID Phone Line
@@ -336,7 +338,7 @@ export const OverviewTab: React.FC = () => {
                   padding: '5px 10px',
                   minWidth: '200px',
                   height: '34px',
-                  borderColor: 'rgba(140, 94, 60, 0.3)',
+                  borderColor: 'rgba(0, 102, 204, 0.3)',
                 }}
               >
                 {currentTenant.assigned_numbers && currentTenant.assigned_numbers.length > 0 ? (
@@ -356,7 +358,7 @@ export const OverviewTab: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{ fontSize: '1.1rem', color: 'var(--brown)' }}>➔</div>
+            <div style={{ fontSize: '1.1rem', color: 'var(--brown)' }}></div>
             <div>
               <div style={{ fontSize: '0.72rem', fontWeight: 750, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Currently Answering Incoming Calls
@@ -376,7 +378,7 @@ export const OverviewTab: React.FC = () => {
                   height: '34px',
                 }}
               >
-                <span>🎓</span> <strong>{activeAgentName}</strong>{' '}
+                <strong>{activeAgentName}</strong>{' '}
                 <span style={{ fontSize: '0.78rem', opacity: 0.9, fontWeight: 550 }}>({activeAgentRole})</span>
               </div>
             </div>
@@ -392,7 +394,7 @@ export const OverviewTab: React.FC = () => {
               className="form-control"
               value={targetAgentId}
               onChange={e => setTargetAgentId(e.target.value)}
-              style={{ minWidth: '200px', fontSize: '0.85rem', fontWeight: 700, padding: '5px 10px', height: '34px', borderColor: 'rgba(140, 94, 60, 0.3)' }}
+              style={{ minWidth: '200px', fontSize: '0.85rem', fontWeight: 700, padding: '5px 10px', height: '34px', borderColor: 'rgba(0, 102, 204, 0.3)' }}
             >
               {agents.map(ag => (
                 <option key={ag.agent_id} value={ag.agent_id}>
@@ -407,17 +409,17 @@ export const OverviewTab: React.FC = () => {
               type="button"
               className="btn btn-primary"
               onClick={handleQuickSwitch}
-              style={{ padding: '6px 14px', fontWeight: 700, fontSize: '0.84rem', background: '#2B2118', height: '34px' }}
+              style={{ padding: '6px 14px', fontWeight: 700, fontSize: '0.84rem', background: 'var(--accent)', height: '34px' }}
             >
-              ⚡ Switch Agent Now
+              Switch Agent Now
             </button>
             <button
               type="button"
               className="btn btn-outline"
               onClick={() => setActiveView('agents')}
-              style={{ padding: '6px 12px', fontSize: '0.82rem', fontWeight: 650, borderColor: 'rgba(140,94,60,0.3)', color: 'var(--brown)', height: '34px' }}
+              style={{ padding: '6px 12px', fontSize: '0.82rem', fontWeight: 650, borderColor: 'rgba(0, 102, 204, 0.3)', color: 'var(--brown)', height: '34px' }}
             >
-              + New Agent 🤖
+              + New Agent
             </button>
           </div>
         </div>
@@ -468,7 +470,7 @@ export const OverviewTab: React.FC = () => {
       <div className="card">
         <div className="card-header">
           <div>
-            <h3>🎯 Sales Pipeline Leads Table ({leads.length} Total)</h3>
+            <h3>Sales Pipeline Leads Table ({leads.length} Total)</h3>
             <p>Real-time caller inquiries extracted into CRM records with turn-by-turn audio transcripts and AI notes.</p>
           </div>
           <div style={{ display: 'flex', gap: '10px' }}>
@@ -485,21 +487,21 @@ export const OverviewTab: React.FC = () => {
                 showToast(`Loaded ${refreshedLeads.length} prospects from database.`, 'info');
               }}
             >
-              Refresh 🔄
+              Refresh
             </button>
             <button
               type="button"
               className="btn btn-outline btn-sm"
               onClick={() => setIsTestCallModalOpen(true)}
             >
-              Simulate Inbound Call 📞
+              Simulate Inbound Call
             </button>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => setActiveView('leads')}
             >
-              + Full CRM View 📝
+              + Full CRM View
             </button>
           </div>
         </div>
@@ -518,35 +520,35 @@ export const OverviewTab: React.FC = () => {
             className={`lead-filter-btn ${leadFilter === 'hot' ? 'active' : ''}`}
             onClick={() => setLeadFilter('hot')}
           >
-            🔥 Hot Leads <span className="lead-filter-count">{leads.filter(l => l.status === 'hot').length}</span>
+            Hot Leads <span className="lead-filter-count">{leads.filter(l => l.status === 'hot').length}</span>
           </button>
           <button
             type="button"
             className={`lead-filter-btn ${leadFilter === 'warm' ? 'active' : ''}`}
             onClick={() => setLeadFilter('warm')}
           >
-            ⚡ Warm / Follow-up <span className="lead-filter-count">{leads.filter(l => l.status === 'warm').length}</span>
+            Warm / Follow-up <span className="lead-filter-count">{leads.filter(l => l.status === 'warm').length}</span>
           </button>
           <button
             type="button"
             className={`lead-filter-btn ${leadFilter === 'callback' ? 'active' : ''}`}
             onClick={() => setLeadFilter('callback')}
           >
-            📞 Callback Requested <span className="lead-filter-count">{leads.filter(l => l.status === 'callback').length}</span>
+            Callback Requested <span className="lead-filter-count">{leads.filter(l => l.status === 'callback').length}</span>
           </button>
           <button
             type="button"
             className={`lead-filter-btn ${leadFilter === 'cold' ? 'active' : ''}`}
             onClick={() => setLeadFilter('cold')}
           >
-            ❄️ Cold <span className="lead-filter-count">{leads.filter(l => l.status === 'cold').length}</span>
+            Cold <span className="lead-filter-count">{leads.filter(l => l.status === 'cold').length}</span>
           </button>
           <button
             type="button"
             className={`lead-filter-btn ${leadFilter === 'converted' ? 'active' : ''}`}
             onClick={() => setLeadFilter('converted')}
           >
-            ✅ Converted / Won <span className="lead-filter-count">{leads.filter(l => l.status === 'converted').length}</span>
+            Converted / Won <span className="lead-filter-count">{leads.filter(l => l.status === 'converted').length}</span>
           </button>
         </div>
 
@@ -588,7 +590,7 @@ export const OverviewTab: React.FC = () => {
                         onClick={() => handleCallBackLead(lead.phone)}
                         style={{ fontSize: '0.92rem', padding: '7px 14px' }}
                       >
-                        📞 Call Back
+                        Call Back
                       </button>
                       <button
                         type="button"
@@ -597,12 +599,12 @@ export const OverviewTab: React.FC = () => {
                         style={{
                           fontSize: '0.92rem',
                           padding: '7px 14px',
-                          borderColor: 'rgba(140, 94, 60, 0.45)',
+                          borderColor: 'rgba(0, 102, 204, 0.45)',
                           color: 'var(--brown)',
                           fontWeight: 700,
                         }}
                       >
-                        📄 Transcript
+                        Transcript
                       </button>
                     </div>
                   </td>
@@ -614,10 +616,10 @@ export const OverviewTab: React.FC = () => {
       </div>
 
       {/* ── SECTION 5: KNOWLEDGE BASE STUDIO (INGESTED DOCUMENTS) ── */}
-      <div className="card" style={{ borderColor: 'rgba(140, 94, 60, 0.35)' }}>
+      <div className="card" style={{ borderColor: 'rgba(0, 102, 204, 0.35)' }}>
         <div className="card-header">
           <div>
-            <h3>📚 Knowledge Base & Document Vectorizer</h3>
+            <h3>Knowledge Base & Document Vectorizer</h3>
             <p>Isolated semantic vector search with in-memory caching for sub-300ms conversational answers.</p>
           </div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
@@ -635,23 +637,25 @@ export const OverviewTab: React.FC = () => {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
           <div
             style={{
-              background: '#FAF8F5',
+              background: '#FFFFFF',
               border: '1.5px dashed var(--border)',
               borderRadius: '14px',
               padding: '20px',
             }}
           >
             <div style={{ fontWeight: 800, fontSize: '1.12rem', marginBottom: '8px', color: 'var(--brown)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>📄</span> Slot 1: Course Curriculum (PDF)
+              Slot 1: Company Knowledge (PDF)
             </div>
             <p style={{ fontSize: '0.96rem', color: 'var(--text-secondary)', marginBottom: '14px', lineHeight: 1.45 }}>
-              ids_curriculum_and_modules.pdf • 14 Ingested Chunks in Postgres & RAM
+              {knowledgeCount > 0
+                ? `${knowledgeCount} Ingested Chunks in Postgres & RAM`
+                : 'No knowledge PDF uploaded yet. Upload your company PDF.'}
             </p>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => setActiveView('knowledge')}
-              style={{ width: '100%', background: '#2B2118' }}
+              style={{ width: '100%', background: 'var(--accent)' }}
             >
               View Ingested Knowledge
             </button>
@@ -659,14 +663,14 @@ export const OverviewTab: React.FC = () => {
 
           <div
             style={{
-              background: '#FAF8F5',
+              background: '#FFFFFF',
               border: '1.5px dashed var(--border)',
               borderRadius: '14px',
               padding: '20px',
             }}
           >
             <div style={{ fontWeight: 800, fontSize: '1.12rem', marginBottom: '8px', color: 'var(--brown)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>👥</span> Slot 2: Team & Escalation Directory (PDF)
+              Slot 2: Team & Escalation Directory (PDF)
             </div>
             <p style={{ fontSize: '0.96rem', color: 'var(--text-secondary)', marginBottom: '14px', lineHeight: 1.45 }}>
               Supervisor transfer rules{currentTenant.human_escalation_number ? ` to ${currentTenant.human_escalation_number}` : ''} and department counselor routing.
@@ -675,7 +679,7 @@ export const OverviewTab: React.FC = () => {
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => setActiveView('knowledge')}
-              style={{ width: '100%', background: '#2B2118' }}
+              style={{ width: '100%', background: 'var(--accent)' }}
             >
               Upload Team PDF
             </button>
@@ -683,14 +687,14 @@ export const OverviewTab: React.FC = () => {
 
           <div
             style={{
-              background: '#FAF8F5',
+              background: '#FFFFFF',
               border: '1.5px dashed var(--border)',
               borderRadius: '14px',
               padding: '20px',
             }}
           >
             <div style={{ fontWeight: 800, fontSize: '1.12rem', marginBottom: '8px', color: 'var(--emerald)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>🌐</span> Website & Sitemap Ingestion
+              Website & Sitemap Ingestion
             </div>
             <p style={{ fontSize: '0.96rem', color: 'var(--text-secondary)', marginBottom: '14px', lineHeight: 1.45 }}>
               Sync pages from your website directly into the RAG cache.
@@ -728,14 +732,14 @@ export const OverviewTab: React.FC = () => {
             className="modal-dialog"
             onClick={(e) => e.stopPropagation()}
             style={{
-              background: '#FAF8F5',
+              background: '#FFFFFF',
               borderRadius: '16px',
               maxWidth: '680px',
               width: '100%',
               maxHeight: '90vh',
               display: 'flex',
               flexDirection: 'column',
-              boxShadow: '0 20px 45px rgba(43, 33, 24, 0.28)',
+              boxShadow: '0 20px 45px rgba(14, 15, 19, 0.28)',
               border: '1.5px solid var(--border)',
               overflow: 'hidden',
             }}
@@ -753,7 +757,7 @@ export const OverviewTab: React.FC = () => {
             >
               <div>
                 <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span>📄</span> Call Dialogue Transcript
+                  Call Dialogue Transcript
                 </h3>
                 <p style={{ margin: '3px 0 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                   Lead: <strong>{transcriptModal.leadName}</strong> ({transcriptModal.leadPhone}) • <code style={{ fontFamily: 'var(--font-mono)' }}>{transcriptModal.callId}</code>
@@ -781,14 +785,14 @@ export const OverviewTab: React.FC = () => {
               {/* Executive Summary Card */}
               <div
                 style={{
-                  background: 'rgba(140, 94, 60, 0.08)',
-                  border: '1px solid rgba(140, 94, 60, 0.22)',
+                  background: 'rgba(0, 102, 204, 0.08)',
+                  border: '1px solid rgba(0, 102, 204, 0.22)',
                   borderRadius: '10px',
                   padding: '12px 16px',
                 }}
               >
                 <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--brown)', letterSpacing: '0.04em', marginBottom: '4px' }}>
-                  🧠 AI Executive Summary
+                  AI Executive Summary
                 </div>
                 <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-primary)', lineHeight: 1.45 }}>
                   {transcriptModal.summary}
@@ -803,7 +807,7 @@ export const OverviewTab: React.FC = () => {
 
                 {transcriptModal.isLoading ? (
                   <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>
-                    Loading transcript from database... ⏳
+                    Loading transcript from database...
                   </div>
                 ) : (
                   transcriptModal.turns.map((turn, i) => {
@@ -822,8 +826,8 @@ export const OverviewTab: React.FC = () => {
                             maxWidth: '85%',
                             borderRadius: isAgent ? '14px 14px 14px 2px' : '14px 14px 2px 14px',
                             padding: '10px 14px',
-                            background: isAgent ? '#2B2118' : '#FFFFFF',
-                            color: isAgent ? '#FAF8F5' : 'var(--text-primary)',
+                            background: isAgent ? 'var(--accent)' : '#FFFFFF',
+                            color: isAgent ? '#FFFFFF' : 'var(--text-primary)',
                             border: isAgent ? 'none' : '1px solid var(--border)',
                             boxShadow: '0 2px 6px rgba(0,0,0,0.05)',
                           }}
@@ -839,7 +843,7 @@ export const OverviewTab: React.FC = () => {
                               gap: '12px',
                             }}
                           >
-                            <span>{isAgent ? `🤖 ${activeAgentName || 'AI Agent'}` : `👤 ${transcriptModal.leadName || 'Caller'}`}</span>
+                            <span>{isAgent ? `${activeAgentName || 'AI Agent'}` : `${transcriptModal.leadName || 'Caller'}`}</span>
                             <span>{turn.timestamp || `Turn ${turn.turn_index}`}</span>
                           </div>
                           <div style={{ fontSize: '0.88rem', lineHeight: 1.45 }}>{turn.text}</div>
@@ -881,13 +885,13 @@ export const OverviewTab: React.FC = () => {
                   onClick={() => handleCallBackLead(transcriptModal.leadPhone)}
                   style={{ fontSize: '0.82rem' }}
                 >
-                  📞 Dial Outbound
+                  Dial Outbound
                 </button>
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
                   onClick={() => setTranscriptModal((prev) => ({ ...prev, isOpen: false }))}
-                  style={{ fontSize: '0.82rem', background: '#2B2118' }}
+                  style={{ fontSize: '0.82rem', background: 'var(--accent)' }}
                 >
                   Done
                 </button>

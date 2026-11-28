@@ -17,12 +17,72 @@ export const VoicebotSimulator: React.FC = () => {
   const [summary, setSummary] = useState<string | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const stopAudio = () => {
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {}
+    if (activeAudioRef.current) {
+      try {
+        activeAudioRef.current.pause();
+        activeAudioRef.current.src = '';
+      } catch {}
+      activeAudioRef.current = null;
+    }
+  };
+
+  const speakNeerja = (text: string, onAudioStart?: () => void) => {
+    if (!text) {
+      onAudioStart?.();
+      return;
+    }
+    stopAudio();
+    let shown = false;
+    const reveal = () => {
+      if (shown) return;
+      shown = true;
+      onAudioStart?.();
+    };
+    const fallbackReveal = window.setTimeout(reveal, 950);
+
+    const params = new URLSearchParams({
+      text: text.slice(0, 300),
+      voice_engine: 'edge-tts',
+      voice_id: 'en-IN-NeerjaNeural',
+      language: 'en-IN',
+    });
+    const audio = new Audio(`/api/sim/preview-tts?${params.toString()}`);
+    activeAudioRef.current = audio;
+    audio.onplaying = () => {
+      window.clearTimeout(fallbackReveal);
+      reveal();
+    };
+    audio.onended = () => {
+      activeAudioRef.current = null;
+    };
+    audio.onerror = () => {
+      window.clearTimeout(fallbackReveal);
+      reveal();
+      activeAudioRef.current = null;
+      try {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'en-IN';
+        window.speechSynthesis.speak(u);
+      } catch {}
+    };
+    audio.play().catch(() => {
+      window.clearTimeout(fallbackReveal);
+      reveal();
+    });
+  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [turns, isProcessing]);
 
   const startSession = async () => {
+    stopAudio();
     setSessionId(null);
     setTurns([]);
     setSummary(null);
@@ -61,21 +121,17 @@ export const VoicebotSimulator: React.FC = () => {
       return;
     }
 
-    setTurns((prev) => [
-      ...prev,
-      {
-        sender: 'agent',
-        text: res.reply,
-        latency_ms: res.latency_ms,
-      },
-    ]);
-    setIsProcessing(false);
-
-    try {
-      const u = new SpeechSynthesisUtterance(res.reply);
-      u.lang = 'hi-IN';
-      window.speechSynthesis.speak(u);
-    } catch {}
+    speakNeerja(res.reply, () => {
+      setTurns((prev) => [
+        ...prev,
+        {
+          sender: 'agent',
+          text: res.reply,
+          latency_ms: res.latency_ms,
+        },
+      ]);
+      setIsProcessing(false);
+    });
   };
 
   const handleEndAndSummarize = async () => {
@@ -99,7 +155,7 @@ export const VoicebotSimulator: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>⚡</span> Voicebot Sandbox & Simulator (Connected to Backend AI Engine)
+            Voicebot Sandbox & Simulator (Connected to Backend AI Engine)
           </h2>
           <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
             Turn-by-turn conversational flow powered by Groq LLM + Ingested RAG Knowledge ({currentTenant.name}).
@@ -111,7 +167,7 @@ export const VoicebotSimulator: React.FC = () => {
             className="btn btn-outline btn-sm"
             onClick={handleReset}
           >
-            🔄 Reset
+            Reset
           </button>
           <button
             type="button"
@@ -119,7 +175,7 @@ export const VoicebotSimulator: React.FC = () => {
             onClick={handleEndAndSummarize}
             disabled={isSummarizing}
           >
-            📋 {isSummarizing ? 'Summarizing...' : 'Summarize Call'}
+            {isSummarizing ? 'Summarizing...' : 'Summarize Call'}
           </button>
         </div>
       </div>
@@ -128,7 +184,7 @@ export const VoicebotSimulator: React.FC = () => {
         {/* Simulator Chat Stream */}
         <div style={{ gridColumn: 'span 8' }}>
           <div className="card" style={{ height: '620px', display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}>
-            <div style={{ padding: '14px 20px', background: '#FAF8F5', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ padding: '14px 20px', background: '#FFFFFF', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>
                 Active Session: <code style={{ fontFamily: 'var(--font-mono)' }}>{sessionId || '—'}</code>
               </span>
@@ -151,7 +207,7 @@ export const VoicebotSimulator: React.FC = () => {
                       <strong>{isUser ? 'Caller' : 'Aanya (AI Agent)'}</strong>
                       {t.latency_ms && (
                         <span style={{ marginLeft: '6px', color: 'var(--emerald)', fontWeight: 700 }}>
-                          ⚡ {t.latency_ms}ms
+                          {t.latency_ms}ms
                         </span>
                       )}
                     </div>
@@ -162,8 +218,8 @@ export const VoicebotSimulator: React.FC = () => {
                         borderRadius: isUser ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
                         fontSize: '0.86rem',
                         lineHeight: '1.45',
-                        background: isUser ? '#2B2118' : '#FFFFFF',
-                        color: isUser ? '#FAF8F5' : 'var(--text-primary)',
+                        background: isUser ? 'var(--accent)' : '#FFFFFF',
+                        color: isUser ? '#FFFFFF' : 'var(--text-primary)',
                         border: isUser ? 'none' : '1px solid var(--border)',
                         boxShadow: 'var(--shadow-sm)',
                       }}
@@ -191,7 +247,7 @@ export const VoicebotSimulator: React.FC = () => {
                 style={{ flex: 1 }}
               />
               <button type="submit" className="btn btn-primary" disabled={isProcessing}>
-                Send 💬
+                Send
               </button>
             </form>
           </div>
@@ -201,7 +257,7 @@ export const VoicebotSimulator: React.FC = () => {
         <div style={{ gridColumn: 'span 4' }}>
           <div className="card" style={{ marginBottom: '16px' }}>
             <div className="card-header">
-              <h3 style={{ margin: 0 }}>🧠 Live Engine Metrics</h3>
+              <h3 style={{ margin: 0 }}>Live Engine Metrics</h3>
             </div>
             <div style={{ fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -220,9 +276,9 @@ export const VoicebotSimulator: React.FC = () => {
           </div>
 
           {summary && (
-            <div className="card" style={{ background: '#FAF8F5', border: '1.5px solid var(--border-focus)' }}>
+            <div className="card" style={{ background: '#FFFFFF', border: '1.5px solid var(--border-focus)' }}>
               <div className="card-header">
-                <h3 style={{ margin: 0 }}>📋 AI Executive Brief</h3>
+                <h3 style={{ margin: 0 }}>AI Executive Brief</h3>
                 <span className="badge badge-emerald">Generated</span>
               </div>
               <p style={{ fontSize: '0.82rem', lineHeight: '1.5', color: 'var(--text-primary)', margin: 0 }}>

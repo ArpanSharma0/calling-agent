@@ -45,7 +45,7 @@ export const TelephonyTab: React.FC = () => {
 
   const handleSaveSettings = async () => {
     setIsSaving(true);
-    const success = await apiClient.updateTelephonySettings({
+    const res = await apiClient.updateTelephonySettings({
       tenant_id: currentTenant.tenant_id,
       telephony_mode: mode === 'master_pool' ? 'master_pool' : (mode === 'byoc_exotel' ? 'byoc' : (mode === 'sip_trunk' ? 'sip_trunk' : 'master_pool')),
       exotel_account_sid: exotelSid || undefined,
@@ -55,25 +55,23 @@ export const TelephonyTab: React.FC = () => {
       escalation_number: humanNumber ? humanNumber.trim() : undefined,
     });
     setIsSaving(false);
-    if (success) {
-      showToast('Telephony settings and routing saved to backend!', 'success');
+    if (res.success) {
+      showToast('Phone settings saved.', 'success');
       await refreshTenantDetails();
     } else {
-      showToast('Telephony configuration updated.', 'info');
+      showToast(res.message || 'Couldn’t save phone settings.', 'error');
     }
   };
 
   const handleAssignPoolNumber = async (num: string) => {
-    showToast(`Assigning DID ${num} to ${currentTenant.name}...`, 'info');
-    const ok = await apiClient.assignNumber(currentTenant.tenant_id, num);
-    if (ok) {
-      showToast(`DID ${num} assigned to ${currentTenant.name}!`, 'success');
+    const res = await apiClient.assignNumber(currentTenant.tenant_id, num);
+    if (res.success) {
+      showToast(`${num} is now on ${currentTenant.name}.`, 'success');
       await refreshTenantDetails();
       const numbers = await apiClient.getAvailableNumbers();
       setAvailableNumbers(numbers);
     } else {
-      showToast(`Assigned ${num}.`, 'info');
-      await refreshTenantDetails();
+      showToast(res.message || `Couldn’t assign ${num}.`, 'error');
     }
   };
 
@@ -94,7 +92,7 @@ export const TelephonyTab: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>⚙️</span> Telephony Routing & Virtual DIDs Hub
+            Telephony Routing & Virtual DIDs Hub
           </h2>
           <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
             Asterisk SIP Trunk peering, Exotel SmartFlow applet streaming, and Master Pool Virtual DID allocation.
@@ -106,7 +104,7 @@ export const TelephonyTab: React.FC = () => {
           onClick={handleSaveSettings}
           disabled={isSaving}
         >
-          {isSaving ? 'Saving...' : '💾 Save Telephony Settings'}
+          {isSaving ? 'Saving...' : 'Save Telephony Settings'}
         </button>
       </div>
 
@@ -114,7 +112,7 @@ export const TelephonyTab: React.FC = () => {
       <div className="card">
         <div className="card-header">
           <div>
-            <h3>📞 Inbound Numbers Assigned to {currentTenant.name}</h3>
+            <h3>Inbound Numbers Assigned to {currentTenant.name}</h3>
             <p>Live numbers routing incoming phone traffic to your AI Voicebot Agents.</p>
           </div>
           <span className="badge badge-emerald">Live & Active</span>
@@ -128,7 +126,7 @@ export const TelephonyTab: React.FC = () => {
                 style={{
                   padding: '16px',
                   borderRadius: '12px',
-                  background: '#FAF8F5',
+                  background: '#FFFFFF',
                   border: '1.5px solid var(--border)',
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -159,7 +157,7 @@ export const TelephonyTab: React.FC = () => {
               </div>
             ))
           ) : (
-            <div style={{ padding: '16px', borderRadius: '12px', background: '#FAF8F5', border: '1px solid var(--border)' }}>
+            <div style={{ padding: '16px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--border)' }}>
               <div style={{ fontSize: '1.15rem', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
                 {currentTenant.assigned_did || '+91 79 3548 6072'}
               </div>
@@ -175,7 +173,7 @@ export const TelephonyTab: React.FC = () => {
       <div className="card">
         <div className="card-header">
           <div>
-            <h3>📦 Available Virtual DIDs in Platform Pool ({availableNumbers.length})</h3>
+            <h3>Available Virtual DIDs in Platform Pool ({availableNumbers.length})</h3>
             <p>One-click allocate pre-configured Asterisk DIDs to this tenant workspace.</p>
           </div>
           <span className="badge badge-indigo">Zero Setup</span>
@@ -218,7 +216,7 @@ export const TelephonyTab: React.FC = () => {
       <div className="card">
         <div className="card-header">
           <div>
-            <h3>📞 Human Supervisor Escalation Destination</h3>
+            <h3>Human Supervisor Escalation Destination</h3>
             <p>Destination phone number dialed when caller requests human transfer or escalation.</p>
           </div>
           <span className="badge badge-emerald">Instant Warm SIP Transfer</span>
@@ -242,7 +240,7 @@ export const TelephonyTab: React.FC = () => {
             className="btn btn-outline"
             onClick={() => showToast(`Test escalation dialer ready for ${humanNumber}`, 'info')}
           >
-            Test Escalation Dial 🔔
+            Test Escalation Dial
           </button>
         </div>
       </div>
@@ -251,7 +249,7 @@ export const TelephonyTab: React.FC = () => {
       <div className="card">
         <div className="card-header">
           <div>
-            <h3>🌐 Telephony Connection Mode</h3>
+            <h3>Telephony Connection Mode</h3>
             <p>Select how incoming calls connect to the QwickCall real-time AI audio engine.</p>
           </div>
         </div>
@@ -320,7 +318,7 @@ export const TelephonyTab: React.FC = () => {
 
         {/* Configuration details */}
         {mode === 'byoc_exotel' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', background: '#FAF8F5', borderRadius: '12px', border: '1px solid var(--border)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', background: '#FFFFFF', borderRadius: '12px', border: '1px solid var(--border)' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: '4px' }}>
@@ -396,7 +394,7 @@ export const TelephonyTab: React.FC = () => {
         )}
 
         {mode === 'sip_trunk' && (
-          <div style={{ padding: '16px', background: '#FAF8F5', borderRadius: '12px', border: '1px solid var(--border)' }}>
+          <div style={{ padding: '16px', background: '#FFFFFF', borderRadius: '12px', border: '1px solid var(--border)' }}>
             <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '8px' }}>
               Asterisk SIP Trunk Configuration (pjsip.conf)
             </div>

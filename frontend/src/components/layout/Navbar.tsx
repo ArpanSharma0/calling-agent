@@ -1,346 +1,135 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown, LogOut, Menu, PhoneOutgoing, Plus, Search, Settings2, Wallet, Layers } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { ADMIN_NAV, findTenantItem, initials } from './navModel';
+import { CONSOLE_SECTIONS, navigate, usePathname } from '../landing/router';
+
+export const OPEN_COMMAND_PALETTE = 'qc:open-command-palette';
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 export const Navbar: React.FC = () => {
   const {
-    role,
-    activeView,
-    setActiveView,
-    setIsTestCallModalOpen,
-    setIsSellAgentModalOpen,
-    setIsOnboardResellerModalOpen,
-    isMobileSidebarOpen,
-    setIsMobileSidebarOpen,
-    logout,
-    showToast,
-    session,
+    role, activeView, setActiveView, currentTenant, session, logout,
+    setIsTestCallModalOpen, setIsSellAgentModalOpen, setIsOnboardResellerModalOpen,
+    isMobileSidebarOpen, setIsMobileSidebarOpen,
   } = useApp();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const getBreadcrumbTitle = () => {
-    switch (activeView) {
-      case 'overview':   return 'Client Workspace (All-In-One)';
-      case 'agents':     return 'AI Agents & Inbound Phone Routing';
-      case 'telemetry':  return 'Telemetry & Business KPIs';
-      case 'leads':        return 'Sales Pipeline Leads CRM';
-      case 'workflows':    return 'Workflows Automation';
-      case 'integrations': return 'Integrations & Plan';
-      case 'calls':        return 'Live Calls & Audio Transcripts';
-      case 'livecall':   return 'Test Phone Call & Audio Lab';
-      case 'knowledge':  return 'Knowledge Base & RAG Vectorizer';
-      case 'telephony':  return 'Telephony DIDs & Asterisk Pool';
-      case 'simulator':  return 'Interactive Voicebot Simulator';
-      case 'whatsapp':   return 'WhatsApp AI Conversational Studio';
-      default:           return 'Client Workspace';
-    }
-  };
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [menuOpen]);
 
-  // ---------------------------------------------------------------------------
-  // 1. SUPERADMIN TOPBAR
-  // ---------------------------------------------------------------------------
-  if (role === 'admin') {
-    return (
-      <header className="app-topbar">
-        <div
-          style={{
-            maxWidth: '1720px',
-            width: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            margin: '0 auto',
-            padding: '0 28px',
-            boxSizing: 'border-box',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <button
-              type="button"
-              className="hamburger-toggle-btn"
-              onClick={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
-              title="Toggle Navigation Menu"
-              aria-label="Toggle Navigation Menu"
-            >
-              ☰
-            </button>
-            <div className="topbar-breadcrumb">
-              <span className="crumb-root">Platform Root</span>
-              <span className="crumb-sep">/</span>
-              <span className="crumb-active">SuperAdmin Oversight</span>
-            </div>
-            <div className="topbar-badge-pill">
-              <span className="live-pulse-dot"></span>
-              <span>Global Infrastructure</span>
-            </div>
-          </div>
+  const path = usePathname();
+  const item = role === 'tenant' ? findTenantItem(activeView) : undefined;
+  const adminSection = role === 'admin' ? CONSOLE_SECTIONS.admin.find((x) => x.path === path) : undefined;
+  const adminItem = adminSection ? ADMIN_NAV.flatMap((g) => g.items).find((i) => i.view === adminSection.section) : undefined;
+  const title =
+    adminItem ? adminItem.title
+      : role === 'admin' ? 'Platform overview'
+      : role === 'reseller' ? 'Partner overview'
+        : item?.title || 'Home';
+  const subtitle =
+    adminItem ? adminItem.description
+      : role === 'admin' ? 'Revenue, partners, clients and number inventory'
+      : role === 'reseller' ? 'Your clients, margins and wallet'
+        : item?.description || '';
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                fontSize: '0.8rem',
-                fontWeight: 650,
-                color: 'var(--text-secondary)',
-                background: '#FAF8F5',
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: '1px solid var(--border)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                height: '34px',
-                boxSizing: 'border-box',
-              }}
-            >
-              👑 <span>{session?.email || 'Platform owner'} (Root)</span>
-            </div>
+  const balance = Number(currentTenant.wallet_balance || 0);
+  const lowBalance = role === 'tenant' && !!currentTenant.tenant_id && balance < 50;
+  const who = session?.email || session?.tenantId || session?.resellerId || 'Account';
 
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => setIsOnboardResellerModalOpen(true)}
-              style={{
-                padding: '7px 16px',
-                fontSize: '0.84rem',
-                fontWeight: 700,
-                background: '#2B2118',
-                color: '#FAF8F5',
-                borderRadius: '8px',
-                border: 'none',
-                cursor: 'pointer',
-                height: '34px',
-              }}
-            >
-              + Onboard Partner Agency 🚀
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={logout}
-              title="Sign out of SuperAdmin"
-              style={{
-                padding: '7px 12px',
-                fontSize: '0.82rem',
-                fontWeight: 650,
-                color: 'var(--rose)',
-                borderColor: 'rgba(158,55,48,0.25)',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                height: '34px',
-              }}
-            >
-              🚪 Sign Out
-            </button>
-          </div>
-        </div>
-      </header>
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // 2. RESELLER TOPBAR
-  // ---------------------------------------------------------------------------
-  if (role === 'reseller') {
-    return (
-      <header className="app-topbar">
-        <div
-          style={{
-            maxWidth: '1720px',
-            width: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            margin: '0 auto',
-            padding: '0 28px',
-            boxSizing: 'border-box',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <button
-              type="button"
-              className="hamburger-toggle-btn"
-              onClick={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
-              title="Toggle Navigation Menu"
-              aria-label="Toggle Navigation Menu"
-            >
-              ☰
-            </button>
-            <div className="topbar-breadcrumb">
-              <span className="crumb-root">Partner Agency</span>
-              <span className="crumb-sep">/</span>
-              <span className="crumb-active">Profit Engine</span>
-            </div>
-            <div className="topbar-badge-pill">
-              <span className="live-pulse-dot"></span>
-              <span>B2B Voice AI Distribution</span>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                fontSize: '0.8rem',
-                fontWeight: 650,
-                color: 'var(--text-secondary)',
-                background: '#FAF8F5',
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: '1px solid var(--border)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                height: '34px',
-                boxSizing: 'border-box',
-              }}
-            >
-              🤝 <span>{session?.email || session?.resellerId}</span>
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => setIsSellAgentModalOpen(true)}
-              style={{
-                padding: '7px 16px',
-                fontSize: '0.84rem',
-                fontWeight: 700,
-                background: '#4F46E5',
-                borderColor: '#4F46E5',
-                color: '#FFFFFF',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                height: '34px',
-                boxShadow: '0 2px 8px rgba(79,70,229,0.25)',
-              }}
-            >
-              + Sell AI Agent 🚀
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={logout}
-              title="Sign out of partner portal"
-              style={{
-                padding: '7px 12px',
-                fontSize: '0.82rem',
-                fontWeight: 650,
-                color: 'var(--rose)',
-                borderColor: 'rgba(158,55,48,0.25)',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                height: '34px',
-              }}
-            >
-              🚪 Sign Out
-            </button>
-          </div>
-        </div>
-      </header>
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // 3. TENANT TOPBAR (DEFAULT)
-  // ---------------------------------------------------------------------------
   return (
-    <header className="app-topbar">
-      <div
-        style={{
-          maxWidth: '1720px',
-          width: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          margin: '0 auto',
-          padding: '0 28px',
-          boxSizing: 'border-box',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <button
-            type="button"
-            className="hamburger-toggle-btn"
-            onClick={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
-            title="Toggle Navigation Menu"
-            aria-label="Toggle Navigation Menu"
-          >
-            ☰
-          </button>
-          <div className="topbar-breadcrumb">
-            <span className="crumb-root">Platform</span>
-            <span className="crumb-sep">/</span>
-            <span className="crumb-active">{getBreadcrumbTitle()}</span>
-          </div>
-          <div className="topbar-badge-pill">
-            <span className="live-pulse-dot"></span>
-            <span>Multi-Tenant Isolated</span>
-          </div>
+    <header className="qc-topbar">
+      <div className="qc-topbar-inner">
+        <button
+          type="button"
+          className="qc-icon-btn qc-hamburger"
+          onClick={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
+          aria-label="Open navigation"
+        >
+          <Menu />
+        </button>
+
+        <div className="qc-title">
+          <h1>{title}</h1>
+          {subtitle && <p>{subtitle}</p>}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <button
-            type="button"
-            className="btn btn-emerald btn-sm"
-            onClick={() => setIsTestCallModalOpen(true)}
-            style={{
-              padding: '7px 15px',
-              fontSize: '0.84rem',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: 'var(--emerald)',
-              color: '#FFFFFF',
-              border: 'none',
-              borderRadius: '8px',
-              boxShadow: '0 1px 4px rgba(42,92,64,0.2)',
-              cursor: 'pointer',
-              height: '34px',
-            }}
-          >
-            <span>📞</span> Test Call
+        <div className="qc-topbar-actions">
+          <button type="button" className="qc-search" onClick={() => window.dispatchEvent(new Event(OPEN_COMMAND_PALETTE))} aria-label="Search and jump to">
+            <Search />
+            <span>Search or jump to…</span>
+            <span className="qc-kbd">{isMac ? '⌘' : 'Ctrl'} K</span>
           </button>
 
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => {
-              setActiveView('leads');
-              showToast('Ready to capture or review new lead records', 'info');
-            }}
-            style={{
-              padding: '7px 15px',
-              fontSize: '0.84rem',
-              fontWeight: 700,
-              background: '#2B2118',
-              color: '#FAF8F5',
-              borderRadius: '8px',
-              border: 'none',
-              cursor: 'pointer',
-              height: '34px',
-            }}
-          >
-            + New Sales Lead 📝
-          </button>
+          {role === 'tenant' && currentTenant.tenant_id && (
+            <button type="button" className={`qc-chip qc-hide-sm ${lowBalance ? 'warn' : ''}`} title="Your credits (1 credit = ₹1). Click to recharge." onClick={() => { setActiveView('credits'); window.scrollTo({ top: 0 }); }} style={{ cursor: 'pointer', font: 'inherit' }}>
+              <Wallet />
+              {balance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} credits
+            </button>
+          )}
 
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={logout}
-            title="Sign out of tenant workspace"
-            style={{
-              padding: '7px 12px',
-              fontSize: '0.82rem',
-              fontWeight: 650,
-              color: 'var(--rose)',
-              borderColor: 'rgba(158,55,48,0.25)',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              height: '34px',
-            }}
-          >
-            🚪 Sign Out
-          </button>
+          {role === 'tenant' && currentTenant.tenant_id && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => { setActiveView('credits'); window.scrollTo({ top: 0 }); }} style={{ height: 36 }} title="Add credits (1 credit = ₹1)">
+              <Plus size={15} /> <span className="qc-hide-sm">Add credits</span>
+            </button>
+          )}
+
+          {role === 'tenant' && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsTestCallModalOpen(true)} style={{ height: 36 }}>
+              <PhoneOutgoing size={15} /> <span className="qc-hide-sm">Test call</span>
+            </button>
+          )}
+          {role === 'reseller' && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsSellAgentModalOpen(true)} style={{ height: 36 }}>
+              <Plus size={15} /> <span className="qc-hide-sm">New client</span>
+            </button>
+          )}
+          {role === 'admin' && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsOnboardResellerModalOpen(true)} style={{ height: 36 }}>
+              <Plus size={15} /> <span className="qc-hide-sm">New partner</span>
+            </button>
+          )}
+
+          <div className="qc-menu" ref={menuRef}>
+            <button type="button" className="qc-chip" onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen} style={{ paddingLeft: 6 }}>
+              <span className="qc-avatar" style={{ width: 26, height: 26, borderRadius: 8, fontSize: 11 }}>{initials(who)}</span>
+              <ChevronDown size={14} />
+            </button>
+            {menuOpen && (
+              <div className="qc-menu-pop" role="menu">
+                <div className="qc-menu-head">
+                  <b>{role === 'admin' ? 'Platform admin' : role === 'reseller' ? 'Partner' : (currentTenant.name || 'Client')}</b>
+                  <span>{who}</span>
+                </div>
+                {role === 'tenant' && (
+                  <button type="button" role="menuitem" className="qc-menu-item" onClick={() => { setActiveView('integrations'); setMenuOpen(false); }}>
+                    <Layers /> Plan & features
+                  </button>
+                )}
+                {role === 'tenant' && (
+                  <button type="button" role="menuitem" className="qc-menu-item" onClick={() => { setActiveView('telephony'); setMenuOpen(false); }}>
+                    <Settings2 /> Phone & routing settings
+                  </button>
+                )}
+                {role === 'admin' && (
+                  <button type="button" role="menuitem" className="qc-menu-item" onClick={() => { setMenuOpen(false); navigate('/admin/features'); }}>
+                    <Layers /> Plans & features
+                  </button>
+                )}
+                <button type="button" role="menuitem" className="qc-menu-item danger" onClick={() => { setMenuOpen(false); logout(); }}>
+                  <LogOut /> Sign out
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </header>

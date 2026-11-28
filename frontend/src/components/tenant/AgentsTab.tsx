@@ -2,12 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { apiClient } from '../../services/api';
 import type { Agent } from '../../types';
+import { VOICE_ENGINES, VOICES_BY_ENGINE, type VoiceEngine } from '../../services/voices';
 
 export const AgentsTab: React.FC = () => {
   const { currentTenant, showToast } = useApp();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isEnhancing, setIsEnhancing] = useState(false);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newAgent, setNewAgent] = useState({
     name: '',
@@ -16,8 +18,8 @@ export const AgentsTab: React.FC = () => {
     greeting: `Namaste! ${currentTenant.name ? `${currentTenant.name} mein aapka swagat hai. ` : ''}Main aapki kya sahayata kar sakti hoon?`,
     escalation_number: currentTenant.human_escalation_number || '',
     language: 'hi-IN',
-    voice_engine: 'sarvam',
-    voice_id: 'bulbul:ritu',
+    voice_engine: 'edgetts',
+    voice_id: 'en-IN-NeerjaNeural',
   });
 
   const loadAgents = async () => {
@@ -38,10 +40,14 @@ export const AgentsTab: React.FC = () => {
   const handleSave = async () => {
     if (!selectedAgent) return;
     setIsSaving(true);
-    await apiClient.saveAgent(selectedAgent);
+    const res = await apiClient.saveAgent(selectedAgent);
     setIsSaving(false);
-    showToast(`Agent "${selectedAgent.name}" saved to PostgreSQL!`, 'success');
-    await loadAgents();
+    if (res.success) {
+      showToast(`Saved “${selectedAgent.name}”. New calls use these settings.`, 'success');
+      await loadAgents();
+    } else {
+      showToast(res.message || 'Couldn’t save the agent.', 'error');
+    }
   };
 
   const handleCreateAgent = async (e: React.FormEvent) => {
@@ -49,7 +55,7 @@ export const AgentsTab: React.FC = () => {
     if (!newAgent.name.trim()) return;
 
     setIsSaving(true);
-    const created = await apiClient.createAgent({
+    const { agent: created, message } = await apiClient.createAgent({
       tenant_id: currentTenant.tenant_id,
       name: newAgent.name,
       role: newAgent.role_title,
@@ -65,15 +71,15 @@ export const AgentsTab: React.FC = () => {
       active: true,
     });
     setIsSaving(false);
-    setIsCreatingNew(false);
 
     if (created) {
-      showToast(`Agent "${created.name}" created successfully!`, 'success');
+      setIsCreatingNew(false);
+      showToast(`Created “${created.name}”.`, 'success');
       await loadAgents();
       setSelectedAgent(created);
     } else {
-      showToast('Agent created.', 'info');
-      await loadAgents();
+      // Keep the form open so nothing typed is lost (e.g. the plan's agent limit was reached)
+      showToast(message || 'Couldn’t create the agent.', 'error');
     }
   };
 
@@ -113,7 +119,7 @@ export const AgentsTab: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>🤖</span> AI Agents & Inbound Phone Routing ({agents.length})
+            AI Agents & Inbound Phone Routing ({agents.length})
             <span className="badge badge-indigo" style={{ fontSize: '0.72rem', padding: '3px 9px' }}>Multi-Persona Live</span>
           </h2>
           <p style={{ margin: '4px 0 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
@@ -128,17 +134,17 @@ export const AgentsTab: React.FC = () => {
             onClick={() => setIsCreatingNew(!isCreatingNew)}
             style={{ fontSize: '0.82rem', padding: '6px 14px', height: '34px' }}
           >
-            {isCreatingNew ? 'Cancel' : '+ Create New Agent 🤖'}
+            {isCreatingNew ? 'Cancel' : '+ Create New Agent'}
           </button>
         </div>
       </div>
 
       {/* Creation Modal / Form */}
       {isCreatingNew && (
-        <div className="card" style={{ marginBottom: '18px', border: '1.5px solid var(--border-focus)', background: '#FAF8F5', maxWidth: '920px', padding: '18px 22px' }}>
+        <div className="card" style={{ marginBottom: '18px', border: '1.5px solid var(--border-focus)', background: '#FFFFFF', maxWidth: '920px', padding: '18px 22px' }}>
           <div className="card-header" style={{ marginBottom: '16px', paddingBottom: '12px' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.08rem' }}>✨ Provision New AI Voice Agent</h3>
+              <h3 style={{ margin: 0, fontSize: '1.08rem' }}>Provision New AI Voice Agent</h3>
               <p style={{ margin: '3px 0 0 0', fontSize: '0.8rem' }}>Adds a new conversational agent persona directly to {currentTenant.name}.</p>
             </div>
           </div>
@@ -155,7 +161,7 @@ export const AgentsTab: React.FC = () => {
                   value={newAgent.name}
                   onChange={(e) => setNewAgent({ ...newAgent, name: e.target.value })}
                   className="form-control"
-                  style={{ height: '36px', fontSize: '0.84rem' }}
+                  style={{ height: '36px', fontSize: '0.84rem', width: '100%' }}
                 />
               </div>
               <div>
@@ -169,7 +175,7 @@ export const AgentsTab: React.FC = () => {
                   value={newAgent.role_title}
                   onChange={(e) => setNewAgent({ ...newAgent, role_title: e.target.value })}
                   className="form-control"
-                  style={{ height: '36px', fontSize: '0.84rem' }}
+                  style={{ height: '36px', fontSize: '0.84rem', width: '100%' }}
                 />
               </div>
             </div>
@@ -215,7 +221,7 @@ export const AgentsTab: React.FC = () => {
                 disabled={isSaving}
                 style={{ height: '32px', fontSize: '0.8rem', padding: '5px 16px' }}
               >
-                {isSaving ? 'Creating...' : 'Save & Deploy Agent 🚀'}
+                {isSaving ? 'Creating...' : 'Save & Deploy Agent'}
               </button>
             </div>
           </form>
@@ -303,12 +309,12 @@ export const AgentsTab: React.FC = () => {
                     disabled={isSaving}
                     style={{ height: '32px', fontSize: '0.8rem', padding: '5px 14px' }}
                   >
-                    💾 {isSaving ? 'Saving...' : 'Save Agent'}
+                    {isSaving ? 'Saving...' : 'Save Agent'}
                   </button>
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '14px', marginBottom: '14px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '5px' }}>
                     Agent Display Name
@@ -318,7 +324,7 @@ export const AgentsTab: React.FC = () => {
                     value={selectedAgent.name}
                     onChange={(e) => setSelectedAgent({ ...selectedAgent, name: e.target.value })}
                     className="form-control"
-                    style={{ height: '36px', fontSize: '0.84rem' }}
+                    style={{ height: '36px', fontSize: '0.84rem', width: '100%' }}
                   />
                 </div>
 
@@ -331,21 +337,21 @@ export const AgentsTab: React.FC = () => {
                     value={selectedAgent.role}
                     onChange={(e) => setSelectedAgent({ ...selectedAgent, role: e.target.value })}
                     className="form-control"
-                    style={{ height: '36px', fontSize: '0.84rem' }}
+                    style={{ height: '36px', fontSize: '0.84rem', width: '100%' }}
                   />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px', marginBottom: '14px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '14px', marginBottom: '14px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '5px' }}>
-                    🌐 Language
+                    Language
                   </label>
                   <select
                     value={selectedAgent.language}
                     onChange={(e) => setSelectedAgent({ ...selectedAgent, language: e.target.value as any })}
                     className="form-control"
-                    style={{ height: '36px', fontSize: '0.84rem' }}
+                    style={{ height: '36px', fontSize: '0.84rem', width: '100%' }}
                   >
                     <option value="hi-IN">Hindi / Hinglish (India)</option>
                     <option value="en-IN">English (India Accent)</option>
@@ -355,36 +361,35 @@ export const AgentsTab: React.FC = () => {
 
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '5px' }}>
-                    ⚡ Voice Engine
+                    Voice Engine
                   </label>
                   <select
                     value={selectedAgent.voice_engine}
-                    onChange={(e) => setSelectedAgent({ ...selectedAgent, voice_engine: e.target.value as any })}
+                    onChange={(e) => {
+                      // Switching engine picks that engine's first voice, so the character always matches the engine
+                      const engine = e.target.value as VoiceEngine;
+                      setSelectedAgent({ ...selectedAgent, voice_engine: engine, voice_id: VOICES_BY_ENGINE[engine][0].id });
+                    }}
                     className="form-control"
-                    style={{ height: '36px', fontSize: '0.84rem' }}
+                    style={{ height: '36px', fontSize: '0.84rem', width: '100%' }}
                   >
-                    <option value="sarvam">Sarvam AI (Indian Native Bulbul:v3)</option>
-                    <option value="deepgram">Deepgram Aura (Sub-300ms English)</option>
-                    <option value="edgetts">Microsoft EdgeTTS (Natural)</option>
-                    <option value="elevenlabs">ElevenLabs Multilingual</option>
+                    {VOICE_ENGINES.map((en) => <option key={en.id} value={en.id}>{en.label}</option>)}
                   </select>
                 </div>
 
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '5px' }}>
-                    🎙️ Voice Character
+                    Voice Character
                   </label>
                   <select
                     value={selectedAgent.voice_id}
                     onChange={(e) => setSelectedAgent({ ...selectedAgent, voice_id: e.target.value })}
                     className="form-control"
-                    style={{ height: '36px', fontSize: '0.84rem' }}
+                    style={{ height: '36px', fontSize: '0.84rem', width: '100%' }}
                   >
-                    <option value="bulbul:ritu">Ritu (Warm Conversational Female)</option>
-                    <option value="bulbul:priya">Priya (Corporate Admissions Female)</option>
-                    <option value="bulbul:aarav">Aarav (Professional Male Support)</option>
-                    <option value="aura-asteria-en">Asteria (Crisp English Female)</option>
-                    <option value="aura-luna-en">Luna (Friendly English Female)</option>
+                    {(VOICES_BY_ENGINE[selectedAgent.voice_engine as VoiceEngine] || VOICES_BY_ENGINE.edgetts).map((v) => (
+                      <option key={v.id} value={v.id}>{v.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -403,9 +408,43 @@ export const AgentsTab: React.FC = () => {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '5px' }}>
-                  System Persona & Reasoning Instructions (Prompt)
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                  <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', margin: 0 }}>
+                    System Persona &amp; Reasoning Instructions (Prompt)
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={isEnhancing}
+                    onClick={async () => {
+                      if (!selectedAgent) return;
+                      setIsEnhancing(true);
+                      const res = await apiClient.enhanceAgentPrompt({
+                        prompt: selectedAgent.system_prompt,
+                        business_name: currentTenant.name || currentTenant.company_name,
+                        agent_name: selectedAgent.name,
+                        role_title: selectedAgent.role,
+                        language: selectedAgent.language,
+                      });
+                      setIsEnhancing(false);
+                      if (res) {
+                        setSelectedAgent({
+                          ...selectedAgent,
+                          system_prompt: res.enhanced_prompt,
+                          welcome_message: selectedAgent.welcome_message?.trim()
+                            ? selectedAgent.welcome_message
+                            : res.suggested_greeting,
+                        });
+                        showToast('✨ Prompt enhanced!', 'success');
+                      } else {
+                        showToast('Could not enhance prompt right now.', 'error');
+                      }
+                    }}
+                    style={{ height: '28px', fontSize: '0.76rem', padding: '3px 10px' }}
+                  >
+                    {isEnhancing ? 'Enhancing…' : '✨ Enhance Prompt'}
+                  </button>
+                </div>
                 <textarea
                   rows={6}
                   value={selectedAgent.system_prompt}

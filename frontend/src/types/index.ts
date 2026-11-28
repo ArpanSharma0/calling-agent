@@ -7,7 +7,7 @@ export interface Reseller {
   email: string;
   wholesale_rate_per_min: number;
   wallet_balance: number;
-  status: 'active' | 'suspended';
+  status: 'active' | 'suspended' | 'terminated';
   created_at?: string;
   sub_clients_count?: number;
   client_count?: number;
@@ -30,7 +30,7 @@ export interface Tenant {
   assigned_did?: string;
   assigned_numbers?: { number: string; vendor: string; is_active?: boolean; assigned_agent_id?: string; assigned_agent_name?: string }[];
   human_escalation_number?: string;
-  status: 'active' | 'suspended';
+  status: 'active' | 'suspended' | 'terminated';
   created_at?: string;
   agents_count?: number;
   active_calls?: number;

@@ -141,19 +141,19 @@ export const ResellerConsole: React.FC = () => {
       isOpen: true,
       type: 'topup',
       tenantId,
-      title: 'Top Up Client Talktime Balance',
-      subtitle: `Allocate prepaid call airtime credits to: ${tenantId}`,
-      label: 'Topup Amount (INR)',
-      prefix: '₹',
-      suffix: 'INR',
+      title: 'Add credits',
+      subtitle: `Add credits to ${tenantId} (1 credit = ₹1)`,
+      label: 'Credits to add',
+      prefix: '',
+      suffix: 'credits',
       value: 500,
       presets: [
-        { label: '+₹500', value: 500 },
-        { label: '+₹1,000', value: 1000 },
-        { label: '+₹2,500', value: 2500 },
-        { label: '+₹5,000', value: 5000 },
+        { label: '+500', value: 500 },
+        { label: '+1,000', value: 1000 },
+        { label: '+2,500', value: 2500 },
+        { label: '+5,000', value: 5000 },
       ],
-      hint: 'Funds the client wallet. As client callers converse with their AI agent, talktime is deducted at your retail rate.',
+      hint: 'Moved from your partner wallet. Calls use the client’s credits by the second at your selling rate.',
     });
   };
 
@@ -216,14 +216,14 @@ export const ResellerConsole: React.FC = () => {
             style={{
               padding: '10px 20px',
               fontWeight: 700,
-              background: '#4F46E5',
-              borderColor: '#4F46E5',
+              background: 'var(--brand)',
+              borderColor: 'var(--brand)',
               color: '#FFFFFF',
-              boxShadow: '0 4px 14px rgba(79,70,229,0.25)',
+              boxShadow: 'none',
               cursor: 'pointer',
             }}
           >
-            + Sell AI Agent to Tenant 🚀
+            + Sell AI Agent to Tenant
           </button>
         </div>
 
@@ -231,18 +231,18 @@ export const ResellerConsole: React.FC = () => {
         <div className="reseller-profit-chain">
           <div className="profit-step">
             <span className="profit-step-title">Your Wholesale Buy Rate</span>
-            <span className="profit-step-val" style={{ color: '#6366F1' }} id="reseller-wholesale-rate">
+            <span className="profit-step-val" style={{ color: 'var(--brand)' }} id="reseller-wholesale-rate">
               ₹{wholesaleRate.toFixed(2)}/min
             </span>
           </div>
-          <span className="profit-step-arrow">➔</span>
+          <span className="profit-step-arrow"></span>
           <div className="profit-step">
             <span className="profit-step-title">Avg Retail Selling Price</span>
             <span className="profit-step-val" style={{ color: 'var(--cyan)' }} id="reseller-avg-retail">
               ₹{(overview?.metrics?.avg_retail_rate_per_min ?? 0).toFixed(2)}/min
             </span>
           </div>
-          <span className="profit-step-arrow">➔</span>
+          <span className="profit-step-arrow"></span>
           <div className="profit-step">
             <span className="profit-step-title">Your Pure Net Margin</span>
             <span className="profit-step-val" style={{ color: 'var(--emerald)' }} id="reseller-avg-margin">
@@ -291,7 +291,7 @@ export const ResellerConsole: React.FC = () => {
       <div id="section-reseller-clients" className="card">
         <div className="card-header">
           <div>
-            <h3>🏢 Onboarded Sub-Client Portfolio</h3>
+            <h3>Onboarded Sub-Client Portfolio</h3>
             <p>Manage enterprise clients buying your AI agents, custom retail rates, and live margin profits.</p>
           </div>
           <div style={{ display: 'flex', gap: '10px' }}>
@@ -300,13 +300,13 @@ export const ResellerConsole: React.FC = () => {
               className="btn btn-primary btn-sm"
               onClick={() => setIsSellAgentModalOpen(true)}
               style={{
-                background: '#4F46E5',
-                borderColor: '#4F46E5',
+                background: 'var(--brand)',
+                borderColor: 'var(--brand)',
                 color: '#FFFFFF',
-                boxShadow: '0 2px 8px rgba(79,70,229,0.25)',
+                boxShadow: 'none',
               }}
             >
-              + Sell AI Agent to Tenant 🚀
+              + Sell AI Agent to Tenant
             </button>
             <button
               type="button"
@@ -316,14 +316,14 @@ export const ResellerConsole: React.FC = () => {
                 showToast('Refreshed partner portfolio', 'info');
               }}
             >
-              Refresh 🔄
+              Refresh
             </button>
           </div>
         </div>
 
         {isLoading && clients.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
-            Loading sub-clients portfolio... ⏳
+            Loading sub-clients portfolio...
           </div>
         ) : (
           <div className="table-responsive">
@@ -368,7 +368,7 @@ export const ResellerConsole: React.FC = () => {
                           <code style={{ color: 'var(--cyan)', fontFamily: 'var(--font-mono)' }}>{cl.tenant_id}</code>
                         </td>
                         <td>
-                          <code style={{ fontFamily: 'var(--font-mono)', color: '#6366F1' }}>
+                          <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--brand)' }}>
                             {assignedDidDisplay}
                           </code>
                         </td>
@@ -396,7 +396,7 @@ export const ResellerConsole: React.FC = () => {
                               style={{ fontSize: '0.74rem', padding: '4px 8px' }}
                               title="Adjust retail price for this tenant"
                             >
-                              ✏️ Price
+                              Price
                             </button>
                             <button
                               type="button"
@@ -416,7 +416,7 @@ export const ResellerConsole: React.FC = () => {
                                 setActiveView('overview');
                                 showToast(`Opened workspace for ${cl.name}!`, 'success');
                               }}
-                              style={{ fontSize: '0.74rem', padding: '4px 10px', background: '#2B2118', color: '#FAF8F5' }}
+                              style={{ fontSize: '0.74rem', padding: '4px 10px', background: 'var(--accent)', color: '#FFFFFF' }}
                             >
                               Workspace →
                             </button>
@@ -444,7 +444,7 @@ export const ResellerConsole: React.FC = () => {
           <div className="modal-container" style={{ maxWidth: '640px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header">
               <div className="modal-title-group">
-                <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>🚀 Sell AI Voice Agent to Client Tenant</h3>
+                <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>Sell AI Voice Agent to Client Tenant</h3>
                 <p style={{ margin: '4px 0 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                   Set custom retail price above wholesale cost and calculate your instant pure profit
                 </p>
@@ -465,7 +465,7 @@ export const ResellerConsole: React.FC = () => {
                 <div
                   className="profit-calc-preview"
                   style={{
-                    background: '#EDF3EF',
+                    background: 'var(--emerald-bg)',
                     border: '1.5px solid rgba(42, 92, 64, 0.25)',
                     borderRadius: '10px',
                     padding: '12px 16px',
@@ -481,7 +481,7 @@ export const ResellerConsole: React.FC = () => {
                     <span>Selling Retail Price: <strong>₹{sellRetailRate.toFixed(2)}/min</strong></span>
                   </div>
                   <div style={{ color: 'var(--emerald)', fontWeight: 800, fontSize: '1.02rem', marginTop: '2px' }}>
-                    ✨ Your Pure Profit: +₹{currentMargin.toFixed(2)}/min ({currentMarginPercent}% margin)
+                    Your Pure Profit: +₹{currentMargin.toFixed(2)}/min ({currentMarginPercent}% margin)
                   </div>
                 </div>
 
@@ -601,7 +601,7 @@ export const ResellerConsole: React.FC = () => {
                 </div>
               </div>
 
-              <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#FAF8F5' }}>
+              <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#FFFFFF' }}>
                 <button
                   type="button"
                   className="btn btn-outline"
@@ -614,9 +614,9 @@ export const ResellerConsole: React.FC = () => {
                   type="submit"
                   disabled={isSubmittingSell}
                   className="btn btn-primary"
-                  style={{ padding: '9px 20px', background: '#4F46E5', borderColor: '#4F46E5', color: '#FFFFFF' }}
+                  style={{ padding: '9px 20px', background: 'var(--brand)', borderColor: 'var(--brand)', color: '#FFFFFF' }}
                 >
-                  {isSubmittingSell ? 'Provisioning... ⏳' : 'Provision Agent & Keep Margin 🚀'}
+                  {isSubmittingSell ? 'Provisioning...' : 'Provision Agent & Keep Margin'}
                 </button>
               </div>
             </form>
@@ -638,7 +638,7 @@ export const ResellerConsole: React.FC = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div
                   className="toast-icon-badge info"
-                  style={{ width: '38px', height: '38px', fontSize: '1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(99,102,241,0.1)', color: '#6366F1', borderRadius: '8px' }}
+                  style={{ width: '38px', height: '38px', fontSize: '1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0, 102, 204, 0.1)', color: 'var(--brand)', borderRadius: '8px' }}
                 >
                   ₹
                 </div>
@@ -683,7 +683,7 @@ export const ResellerConsole: React.FC = () => {
                         alignItems: 'center',
                         justifyContent: 'center',
                         padding: '0 14px',
-                        background: '#FAF8F5',
+                        background: '#FFFFFF',
                         borderRight: '1px solid var(--border)',
                         fontWeight: 750,
                         color: 'var(--brown)',
@@ -720,7 +720,7 @@ export const ResellerConsole: React.FC = () => {
                         alignItems: 'center',
                         justifyContent: 'center',
                         padding: '0 14px',
-                        background: '#FAF8F5',
+                        background: '#FFFFFF',
                         borderLeft: '1px solid var(--border)',
                         fontWeight: 650,
                         color: 'var(--text-muted)',
@@ -748,7 +748,7 @@ export const ResellerConsole: React.FC = () => {
                           padding: '5px 12px',
                           fontWeight: 650,
                           borderRadius: '8px',
-                          ...(isSelected ? { background: '#2B2118', color: '#FAF8F5', borderColor: '#2B2118' } : {}),
+                          ...(isSelected ? { background: 'var(--accent)', color: '#FFFFFF', borderColor: 'var(--accent)' } : {}),
                         }}
                       >
                         {p.label}
@@ -763,7 +763,7 @@ export const ResellerConsole: React.FC = () => {
                     fontSize: '0.8rem',
                     color: 'var(--text-muted)',
                     lineHeight: '1.45',
-                    background: '#FAF8F5',
+                    background: '#FFFFFF',
                     padding: '10px 14px',
                     borderRadius: '10px',
                     border: '1px solid var(--border-subtle)',
@@ -772,12 +772,12 @@ export const ResellerConsole: React.FC = () => {
                     gap: '8px',
                   }}
                 >
-                  <span style={{ fontSize: '0.9rem', flexShrink: 0, marginTop: '1px' }}>💡</span>
+                  
                   <span>{editModal.hint}</span>
                 </div>
               </div>
 
-              <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#FAF8F5' }}>
+              <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#FFFFFF' }}>
                 <button
                   type="button"
                   className="btn btn-outline"
@@ -789,9 +789,9 @@ export const ResellerConsole: React.FC = () => {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  style={{ padding: '8px 22px', background: '#4F46E5', borderColor: '#4F46E5', color: '#FFFFFF' }}
+                  style={{ padding: '8px 22px', background: 'var(--brand)', borderColor: 'var(--brand)', color: '#FFFFFF' }}
                 >
-                  Confirm & Save 💾
+                  Confirm & Save
                 </button>
               </div>
             </form>

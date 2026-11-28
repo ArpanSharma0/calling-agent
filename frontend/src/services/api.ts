@@ -1,3 +1,4 @@
+import { engineOfVoice } from './voices';
 import type {
   UserRole,
   Tenant,
@@ -141,6 +142,20 @@ async function authFetch(input: string, init?: RequestInit): Promise<Response> {
   return res;
 }
 
+/** The server's own error text (plan limits, validation, permissions), falling back to a plain message. */
+async function errorText(res: Response, fallback: string): Promise<string> {
+  const data = await res.json().catch(() => ({} as any));
+  const detail = data?.message || data?.detail;
+  if (typeof detail === 'string' && detail) return detail;
+  if (Array.isArray(data?.errors) && data.errors[0]?.message) return `${data.message || fallback} (${data.errors[0].message})`;
+  return `${fallback} (HTTP ${res.status})`;
+}
+
+export interface ApiResult {
+  success: boolean;
+  message?: string;
+}
+
 async function login(path: string, body: Record<string, string>, remember: boolean, fallbackError: string): Promise<{ ok: true; session: SessionInfo; data: any } | { ok: false; message: string }> {
   try {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -166,6 +181,130 @@ export const apiClient = {
   // ---------------------------------------------------------------------------
   loginTenant(username: string, password: string, remember = true) {
     return login('/api/v1/tenant/login', { username, password }, remember, 'Invalid tenant credentials');
+  },
+
+  /** Public self sign-up: creates a trial workspace, then signs the new client in. */
+  async registerTenant(businessName: string, email: string, password: string): Promise<{ ok: true; session: SessionInfo; data: any } | { ok: false; message: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/tenant/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ business_name: businessName, email, password }),
+      });
+      if (!res.ok) return { ok: false, message: await errorText(res, 'Couldn’t create your account') };
+      return login('/api/v1/tenant/login', { username: email, password }, true, 'Account created. Please sign in.');
+    } catch (e: any) {
+      return { ok: false, message: e?.message || 'Network connection failed' };
+    }
+  },
+
+  /** Public website demo chat (no login). Uses VITE_DEMO_TENANT_ID, else the server's DEFAULT_TENANT_ID. */
+  async startDemoChat(language = 'en-IN'): Promise<{ session_id: string; greeting: string; agent_name?: string } | null> {
+    try {
+      const tenant = import.meta.env.VITE_DEMO_TENANT_ID || undefined;
+      const res = await fetch(`${API_BASE}/api/v1/chat/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tenant_id: tenant, language }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return { session_id: data.session_id, greeting: data.greeting, agent_name: data.agent_name };
+    } catch {
+      return null;
+    }
+  },
+
+  /** Landing page: one in-character reply from a sample counselor (persona and facts live on the server). */
+  async personaChat(persona: string, messages: { role: 'user' | 'assistant'; content: string }[], language?: string): Promise<string | null> {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/demo/persona-chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ persona, messages: messages.slice(-12).map((m) => ({ role: m.role, content: m.content.slice(0, 500) })), language }),
+      });
+      if (!res.ok) {
+        console.warn(`[QwickCall] persona-chat returned ${res.status}; using the written fallback reply. Is the backend running the latest code?`);
+        return null;
+      }
+      const data = await res.json();
+      return typeof data.reply === 'string' && data.reply.trim() ? data.reply.trim() : null;
+    } catch (e) {
+      console.warn('[QwickCall] persona-chat unreachable; using the written fallback reply.', e);
+      return null;
+    }
+  },
+
+  /**
+   * Landing page: the same reply streamed. `onEvent` gets {d} for each piece of text as it is generated and {s} for each
+   * finished sentence, which is ready to speak. Resolves true if the reply completed, false if it failed before any text.
+   */
+  async personaChatStream(
+    persona: string,
+    messages: { role: 'user' | 'assistant'; content: string }[],
+    language: string | undefined,
+    onEvent: (ev: { d?: string; s?: string }) => void,
+  ): Promise<boolean> {
+    let gotText = false;
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/demo/persona-chat/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ persona, messages: messages.slice(-12).map((m) => ({ role: m.role, content: m.content.slice(0, 500) })), language }),
+      });
+      if (!res.ok || !res.body) {
+        console.warn(`[QwickCall] persona-chat/stream returned ${res.status}. Is the backend running the latest code?`);
+        return false;
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (value) buf += dec.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buf.indexOf('\n')) !== -1) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          const ev = JSON.parse(line) as { d?: string; s?: string; done?: boolean; error?: string };
+          if (ev.error) return gotText;
+          if (ev.d) gotText = true;
+          if (ev.d || ev.s) onEvent(ev);
+          if (ev.done) return true;
+        }
+        if (done) return gotText;
+      }
+    } catch (e) {
+      console.warn('[QwickCall] persona-chat/stream failed.', e);
+      return gotText;
+    }
+  },
+
+  /** Test lab: one sentence in the agent's configured voice (Edge, Sarvam, Deepgram or ElevenLabs), streamed for an <audio> element. */
+  labVoiceUrl(text: string, voiceId?: string): string {
+    return `${API_BASE}/api/sim/voice?${new URLSearchParams({ text: text.slice(0, 300), ...(voiceId ? { voice_id: voiceId } : {}) }).toString()}`;
+  },
+
+  /** Landing page: a streamed MP3 of one counselor sentence, for an <audio> element to play as it downloads. */
+  counselorVoiceUrl(text: string, lang?: string): string {
+    return `${API_BASE}/api/v1/demo/voice?${new URLSearchParams({ text: text.slice(0, 240), ...(lang ? { lang } : {}) }).toString()}`;
+  },
+
+  async sendDemoChat(sessionId: string, message: string, language = 'en-IN'): Promise<string | null> {
+    try {
+      const tenant = import.meta.env.VITE_DEMO_TENANT_ID || undefined;
+      const res = await fetch(`${API_BASE}/api/v1/chat/message`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tenant_id: tenant, session_id: sessionId, message, language }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.reply || null;
+    } catch {
+      return null;
+    }
   },
 
   loginAdmin(email: string, password: string, remember = true) {
@@ -437,8 +576,8 @@ export const apiClient = {
             role: ag.role_title || ag.role || 'AI Voice Agent',
             role_title: ag.role_title,
             language: ag.language || 'hi-IN',
-            voice_engine: ag.voice_engine || 'sarvam',
-            voice_id: ag.voice_id || 'bulbul:ritu',
+            voice_engine: ag.voice_engine || engineOfVoice(ag.voice_id),
+            voice_id: ag.voice_id && ag.voice_id !== 'default' ? ag.voice_id : 'en-IN-NeerjaNeural',
             system_prompt: ag.persona || ag.system_prompt || '',
             persona: ag.persona,
             welcome_message: ag.greeting || ag.welcome_message || '',
@@ -458,7 +597,7 @@ export const apiClient = {
     return [];
   },
 
-  async saveAgent(agent: Agent): Promise<Agent> {
+  async saveAgent(agent: Agent): Promise<ApiResult> {
     try {
       const payload = {
         name: agent.name,
@@ -476,17 +615,17 @@ export const apiClient = {
         body: JSON.stringify(payload),
       });
       if (res.ok) {
-        return agent;
+        return { success: true };
       }
-    } catch (e) {
-      console.warn('Error updating agent:', e);
+      return { success: false, message: await errorText(res, 'Couldn’t save the agent') };
+    } catch (e: any) {
+      return { success: false, message: e?.message || 'Network error while saving the agent.' };
     }
-    return agent;
   },
 
-  async createAgent(agentData: Partial<Agent>): Promise<Agent | null> {
+  async createAgent(agentData: Partial<Agent>): Promise<{ agent: Agent | null; message?: string }> {
     const tenantId = agentData.tenant_id;
-    if (!tenantId) return null;
+    if (!tenantId) return { agent: null, message: 'No workspace selected.' };
     try {
       const payload = {
         name: agentData.name,
@@ -494,7 +633,7 @@ export const apiClient = {
         persona: agentData.system_prompt || agentData.persona || '',
         greeting: agentData.welcome_message || agentData.greeting || '',
         escalation_number: agentData.escalation_number || undefined,
-        voice_id: agentData.voice_id || 'bulbul:ritu',
+        voice_id: agentData.voice_id || 'en-IN-NeerjaNeural',
         language: agentData.language || 'hi-IN',
         is_default: !!agentData.is_default,
         assign_to_did: agentData.assigned_did,
@@ -506,12 +645,12 @@ export const apiClient = {
       });
       if (res.ok) {
         const json = await res.json();
-        return json.agent || null;
+        return { agent: { ...(agentData as Agent), agent_id: json.agent_id, tenant_id: tenantId, name: json.name || agentData.name || '' } };
       }
-    } catch (e) {
-      console.warn('Error creating agent:', e);
+      return { agent: null, message: await errorText(res, 'Couldn’t create the agent') };
+    } catch (e: any) {
+      return { agent: null, message: e?.message || 'Network error while creating the agent.' };
     }
-    return null;
   },
 
   // ---------------------------------------------------------------------------
@@ -609,7 +748,7 @@ export const apiClient = {
     return [];
   },
 
-  async assignNumber(tenantId: string, phoneNumber: string, agentId?: string): Promise<boolean> {
+  async assignNumber(tenantId: string, phoneNumber: string, agentId?: string): Promise<ApiResult> {
     try {
       const res = await authFetch(`${API_BASE}/api/v1/tenant/assign-number`, {
         method: 'POST',
@@ -620,9 +759,9 @@ export const apiClient = {
           agent_id: agentId,
         }),
       });
-      return res.ok;
-    } catch {
-      return false;
+      return res.ok ? { success: true } : { success: false, message: await errorText(res, 'Couldn’t assign that number') };
+    } catch (e: any) {
+      return { success: false, message: e?.message || 'Network error while assigning the number.' };
     }
   },
 
@@ -667,16 +806,16 @@ export const apiClient = {
     exotel_api_token?: string;
     exotel_caller_id?: string;
     escalation_number?: string;
-  }): Promise<boolean> {
+  }): Promise<ApiResult> {
     try {
       const res = await authFetch(`${API_BASE}/api/v1/tenant/telephony-settings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
         body: JSON.stringify(settingsData),
       });
-      return res.ok;
-    } catch {
-      return false;
+      return res.ok ? { success: true } : { success: false, message: await errorText(res, 'Couldn’t save phone settings') };
+    } catch (e: any) {
+      return { success: false, message: e?.message || 'Network error while saving phone settings.' };
     }
   },
 
@@ -718,14 +857,13 @@ export const apiClient = {
         body: formData,
       });
       if (res.ok) {
-        return await res.json();
+        const json = await res.json();
+        return { ...json, success: true };
       }
-      const err = await res.json().catch(() => ({}));
-      return { success: false, message: err.detail || 'Team PDF upload failed' };
-    } catch (e) {
-      console.warn('Error uploading team directory PDF:', e);
+      return { success: false, message: await errorText(res, 'Team directory upload failed') };
+    } catch (e: any) {
+      return { success: false, message: e?.message || 'Network error while uploading.' };
     }
-    return { success: false, message: 'Upload failed' };
   },
 
   async previewAgentVoice(text: string, voiceEngine?: string, voiceId?: string, language?: string): Promise<string | null> {
@@ -759,12 +897,13 @@ export const apiClient = {
         body: formData,
       });
       if (res.ok) {
-        return await res.json();
+        const json = await res.json();
+        return { success: true, chunks_count: json.chunks_indexed, message: json.message };
       }
-    } catch (e) {
-      console.warn('Error uploading knowledge PDF:', e);
+      return { success: false, message: await errorText(res, 'PDF upload failed') };
+    } catch (e: any) {
+      return { success: false, message: e?.message || 'Network error while uploading.' };
     }
-    return { success: false, message: 'Upload failed' };
   },
 
   async scrapeWebsite(url: string, tenantId: string): Promise<{ success: boolean; chunks_count?: number; message?: string }> {
@@ -772,15 +911,17 @@ export const apiClient = {
       const res = await authFetch(`${API_BASE}/api/v1/tenant/scrape-website`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
-        body: JSON.stringify({ url, tenant_id: tenantId }),
+        // The server reads website_url; sending "url" made every crawl fail validation
+        body: JSON.stringify({ website_url: url, tenant_id: tenantId }),
       });
       if (res.ok) {
-        return await res.json();
+        const json = await res.json();
+        return { success: true, chunks_count: json.chunks_indexed, message: json.message };
       }
-    } catch (e) {
-      console.warn('Error scraping website:', e);
+      return { success: false, message: await errorText(res, 'Website import failed') };
+    } catch (e: any) {
+      return { success: false, message: e?.message || 'Network error while importing the website.' };
     }
-    return { success: false, message: 'Website scraping failed' };
   },
 
   async updateMessagingSettings(data: {
@@ -876,7 +1017,7 @@ export const apiClient = {
     }
   },
 
-  async startSimulatorSession(tenantId: string): Promise<{ session_id: string; greeting: string } | null> {
+  async startSimulatorSession(tenantId: string): Promise<{ session_id: string; greeting: string; voice_id: string } | null> {
     try {
       const res = await authFetch(`${API_BASE}/api/sim/start?tenant_id=${encodeURIComponent(tenantId)}`, {
         method: 'POST',
@@ -884,7 +1025,7 @@ export const apiClient = {
       });
       if (res.ok) {
         const data = await res.json();
-        return { session_id: data.session_id, greeting: data.greeting || '' };
+        return { session_id: data.session_id, greeting: data.greeting || '', voice_id: data.voice_id || 'default' };
       }
     } catch (e) {
       console.warn('Error starting simulator session:', e);
@@ -903,6 +1044,15 @@ export const apiClient = {
     } catch (e: any) {
       return { success: false, message: e?.message || 'Network connection failed.' };
     }
+  },
+
+  /** Close a Test Lab call so it gets an end time, length and outcome. keepalive lets it finish while the page unloads. */
+  endSimulatorSession(sessionId: string): void {
+    authFetch(`${API_BASE}/api/sim/end/${encodeURIComponent(sessionId)}`, {
+      method: 'POST',
+      headers: getAuthHeader(),
+      keepalive: true,
+    }).catch(() => undefined);
   },
 
   async summarizeSession(sessionId: string): Promise<string> {
@@ -1067,6 +1217,24 @@ export const apiClient = {
     }
   },
 
+  async updateTenantStatus(
+    tenantId: string,
+    status: 'active' | 'suspended' | 'terminated'
+  ): Promise<{ success: boolean; message: string }> {
+    try {
+      const res = await authFetch(`${API_BASE}/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeader() },
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json();
+      if (res.ok) return { success: true, message: data.message || `Client ${status}.` };
+      return { success: false, message: data.detail || 'Failed to update client status.' };
+    } catch {
+      return { success: false, message: 'Network error updating client status.' };
+    }
+  },
+
   async topupTenantWallet(tenantId: string, amount: number): Promise<boolean> {
     try {
       const res = await authFetch(`${API_BASE}/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/wallet`, {
@@ -1182,6 +1350,59 @@ export const apiClient = {
     }
   },
 
+  async enhanceAgentPrompt(
+    data: {
+      prompt: string;
+      business_name?: string;
+      agent_name?: string;
+      role_title?: string;
+      language?: string;
+    },
+    isAdmin = false
+  ): Promise<{ enhanced_prompt: string; suggested_greeting: string } | null> {
+    try {
+      const endpoint = isAdmin ? `${API_BASE}/api/v1/admin/enhance-prompt` : `${API_BASE}/api/v1/tenant/enhance-prompt`;
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(isAdmin ? getAdminAuthHeader() : {}),
+      };
+      const res = await authFetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(data),
+      });
+      if (res.ok) return await res.json();
+    } catch {
+      // ignore
+    }
+    return null;
+  },
+
+  async adminOnboardTenantKnowledge(
+    tenantId: string,
+    file: File | null,
+    websiteUrl: string
+  ): Promise<{ success: boolean; chunks_ingested: number; message?: string }> {
+    try {
+      const form = new FormData();
+      if (file) form.append('file', file);
+      if (websiteUrl.trim()) form.append('website_url', websiteUrl.trim());
+      const res = await authFetch(
+        `${API_BASE}/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/onboard-knowledge`,
+        {
+          method: 'POST',
+          headers: { ...getAdminAuthHeader() },
+          body: form,
+        }
+      );
+      const data = await res.json();
+      if (res.ok) return { success: true, chunks_ingested: data.chunks_ingested || 0 };
+      return { success: false, chunks_ingested: 0, message: data.detail || 'Knowledge ingestion failed.' };
+    } catch {
+      return { success: false, chunks_ingested: 0, message: 'Network error uploading knowledge.' };
+    }
+  },
+
   async createAdminTenant(data: {
     business_name: string;
     email: string;
@@ -1192,6 +1413,10 @@ export const apiClient = {
     initial_wallet_balance?: number;
     advisor_name?: string;
     escalation_number?: string;
+    agent_role?: string;
+    agent_persona?: string;
+    agent_greeting?: string;
+    agent_language?: string;
   }): Promise<any> {
     try {
       const res = await authFetch(`${API_BASE}/api/v1/admin/tenants`, {
@@ -1279,4 +1504,91 @@ export const apiClient = {
       return false;
     }
   },
+};
+
+/* ── Plans & features (admin) ───────────────────────────────────────────────── */
+export interface PlanCatalog {
+  features: Record<string, { label: string; desc: string }>;
+  limits: Record<string, { label: string; desc: string }>;
+  plans: Record<string, { label: string; limits: Record<string, number | null>; features: Record<string, boolean> }>;
+  assignable_plans: string[];
+}
+export interface EntitlementClient {
+  tenant_id: string; business_name: string; email?: string; status: string; reseller_id?: string | null;
+  pending_requests: number; plan: string; plan_label: string; features_on: number; features_total: number;
+}
+export interface ClientEntitlements {
+  tenant_id: string; plan: string; plan_label: string; notes?: string; updated_by?: string;
+  overrides: { limits: Record<string, number | null>; features: Record<string, boolean> };
+  usage: Record<string, number | null>;
+}
+export interface FeatureRequest {
+  request_id: string; tenant_id: string; business_name?: string; feature: string; label: string;
+  requested_value?: string | null; note?: string; status: string; created_at?: string;
+}
+export interface FeatureAccess {
+  feature: string; label: string; desc: string;
+  clients: { tenant_id: string; business_name: string; status: string; plan_label: string; enabled: boolean; source: 'custom' | 'plan' }[];
+}
+
+async function adminJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await authFetch(`${API_BASE}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
+  if (!res.ok) throw new Error(await errorText(res, 'Request failed'));
+  return res.json();
+}
+
+export const entitlementsApi = {
+  catalog: () => adminJson<PlanCatalog>('/api/v1/admin/entitlements/catalog'),
+  clients: async () => (await adminJson<{ clients: EntitlementClient[] }>('/api/v1/admin/entitlements')).clients,
+  client: (tid: string) => adminJson<ClientEntitlements>(`/api/v1/admin/entitlements/${encodeURIComponent(tid)}`),
+  save: (tid: string, body: { plan: string; limits: Record<string, number | null>; features: Record<string, boolean>; notes: string }) =>
+    adminJson<ClientEntitlements>(`/api/v1/admin/entitlements/${encodeURIComponent(tid)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  requests: async (status: string) =>
+    (await adminJson<{ requests: FeatureRequest[] }>(`/api/v1/admin/feature-requests?status=${encodeURIComponent(status)}`)).requests,
+  approve: (id: string, value: string | null) =>
+    adminJson(`/api/v1/admin/feature-requests/${encodeURIComponent(id)}/approve`, { method: 'POST', body: JSON.stringify({ value }) }),
+  reject: (id: string) => adminJson(`/api/v1/admin/feature-requests/${encodeURIComponent(id)}/reject`, { method: 'POST' }),
+  featureAccess: (feature: string) => adminJson<FeatureAccess>(`/api/v1/admin/entitlements/feature/${encodeURIComponent(feature)}`),
+  setFeature: (feature: string, tenantIds: string[], value: boolean | null) =>
+    adminJson(`/api/v1/admin/entitlements/feature/${encodeURIComponent(feature)}`, { method: 'POST', body: JSON.stringify({ tenant_ids: tenantIds, value }) }),
+};
+
+/* ── Admin overview charts ─────────────────────────────────────────────── */
+export interface AdminChartDay { date: string; calls: number; minutes: number; revenue: number; profit: number }
+export interface AdminChartClient {
+  tenant_id: string; name: string; status: string; plan: string; wallet_balance: number;
+  reseller_id: string | null; reseller_name: string; credit_used: number; calls: number; minutes: number;
+}
+export interface AdminChartPartner { id: string; name: string; clients: number; minutes: number; calls: number; credit_used: number }
+export interface AdminCharts {
+  days: number;
+  daily: AdminChartDay[];
+  clients: AdminChartClient[];
+  partners: AdminChartPartner[];
+  outcomes: { label: string; count: number }[];
+  sentiment: { label: string; count: number }[];
+}
+export const adminChartsApi = {
+  load: (days: number) => adminJson<AdminCharts>(`/api/v1/admin/overview/charts?days=${days}`),
+};
+
+/* ── Client credits (1 credit = ₹1) ────────────────────────────────────── */
+export interface CreditEntry {
+  id: string; kind: 'recharge' | 'topup' | 'call' | 'adjustment' | 'opening' | string; label: string;
+  credits: number; balance_after: number; call_id: string | null; reference: string | null; note: string; at: string | null;
+}
+export interface CreditSummary {
+  tenant_id: string; name: string; status: string; balance: number; rate_per_min: number; minutes_left: number | null;
+  min_to_call: number; partner: string | null; used_30d: number; added_30d: number; total: number;
+  recharge: { enabled: boolean; reason: string; key_id?: string; min: number; max: number };
+  history: CreditEntry[];
+}
+export interface RechargeOrder { order_id: string; amount_paise: number; currency: string; key_id: string; name: string; credits: number }
+export const creditsApi = {
+  get: (tenantId: string, offset = 0, limit = 50) =>
+    adminJson<CreditSummary>(`/api/v1/tenant/credits?tenant_id=${encodeURIComponent(tenantId)}&offset=${offset}&limit=${limit}`),
+  order: (tenantId: string, amount: number) =>
+    adminJson<RechargeOrder>('/api/v1/tenant/credits/order', { method: 'POST', body: JSON.stringify({ tenant_id: tenantId, amount }) }),
+  verify: (tenantId: string, r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
+    adminJson<{ balance: number; credits: number }>('/api/v1/tenant/credits/verify', { method: 'POST', body: JSON.stringify({ tenant_id: tenantId, ...r }) }),
 };

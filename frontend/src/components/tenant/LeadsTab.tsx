@@ -90,15 +90,15 @@ export const LeadsTab: React.FC = () => {
   const getStatusBadge = (status: string) => {
     switch (status?.toLowerCase()) {
       case 'hot':
-        return <span className="badge badge-rose">🔥 Hot Lead</span>;
+        return <span className="badge badge-rose">Hot Lead</span>;
       case 'warm':
-        return <span className="badge badge-amber">⚡ Warm / Follow-up</span>;
+        return <span className="badge badge-amber">Warm / Follow-up</span>;
       case 'callback':
-        return <span className="badge badge-indigo">📞 Callback</span>;
+        return <span className="badge badge-indigo">Callback</span>;
       case 'converted':
-        return <span className="badge badge-emerald">✅ Converted</span>;
+        return <span className="badge badge-emerald">Converted</span>;
       default:
-        return <span className="badge badge-cyan">❄️ Cold</span>;
+        return <span className="badge badge-cyan">Cold</span>;
     }
   };
 
@@ -108,7 +108,7 @@ export const LeadsTab: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>🎯</span> Leads CRM Pipeline & Prospects Ledger ({leads.length})
+            Leads CRM Pipeline & Prospects Ledger ({leads.length})
           </h2>
           <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
             Real-time caller inquiries from PostgreSQL, automated intent extraction, qualification scores, and WhatsApp brochure dispatch.
@@ -121,14 +121,14 @@ export const LeadsTab: React.FC = () => {
             className="btn btn-outline btn-sm"
             onClick={loadLeads}
           >
-            Refresh 🔄
+            Refresh
           </button>
           <button
             type="button"
             className="btn btn-primary btn-sm"
             onClick={() => setIsAddOpen(true)}
           >
-            + Add New Lead 📝
+            + Add New Lead
           </button>
         </div>
       </div>
@@ -165,35 +165,35 @@ export const LeadsTab: React.FC = () => {
             className={`lead-filter-btn ${statusFilter === 'hot' ? 'active' : ''}`}
             onClick={() => setStatusFilter('hot')}
           >
-            🔥 Hot Leads <span className="lead-filter-count">{leads.filter(l => l.status === 'hot').length}</span>
+            Hot Leads <span className="lead-filter-count">{leads.filter(l => l.status === 'hot').length}</span>
           </button>
           <button
             type="button"
             className={`lead-filter-btn ${statusFilter === 'warm' ? 'active' : ''}`}
             onClick={() => setStatusFilter('warm')}
           >
-            ⚡ Warm / Follow-up <span className="lead-filter-count">{leads.filter(l => l.status === 'warm').length}</span>
+            Warm / Follow-up <span className="lead-filter-count">{leads.filter(l => l.status === 'warm').length}</span>
           </button>
           <button
             type="button"
             className={`lead-filter-btn ${statusFilter === 'callback' ? 'active' : ''}`}
             onClick={() => setStatusFilter('callback')}
           >
-            📞 Callback Requested <span className="lead-filter-count">{leads.filter(l => l.status === 'callback').length}</span>
+            Callback Requested <span className="lead-filter-count">{leads.filter(l => l.status === 'callback').length}</span>
           </button>
           <button
             type="button"
             className={`lead-filter-btn ${statusFilter === 'cold' ? 'active' : ''}`}
             onClick={() => setStatusFilter('cold')}
           >
-            ❄️ Cold <span className="lead-filter-count">{leads.filter(l => l.status === 'cold').length}</span>
+            Cold <span className="lead-filter-count">{leads.filter(l => l.status === 'cold').length}</span>
           </button>
           <button
             type="button"
             className={`lead-filter-btn ${statusFilter === 'converted' ? 'active' : ''}`}
             onClick={() => setStatusFilter('converted')}
           >
-            ✅ Converted / Won <span className="lead-filter-count">{leads.filter(l => l.status === 'converted').length}</span>
+            Converted / Won <span className="lead-filter-count">{leads.filter(l => l.status === 'converted').length}</span>
           </button>
         </div>
 
@@ -214,7 +214,7 @@ export const LeadsTab: React.FC = () => {
               {isLoading ? (
                 <tr>
                   <td colSpan={6} style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
-                    Loading leads from database... ⏳
+                    Loading leads from database...
                   </td>
                 </tr>
               ) : filteredLeads.length === 0 ? (
@@ -277,7 +277,7 @@ export const LeadsTab: React.FC = () => {
                           onClick={() => handleCallLead(lead.phone)}
                           style={{ fontSize: '0.74rem', padding: '4px 10px' }}
                         >
-                          📞 Call
+                          Call
                         </button>
                         <button
                           type="button"
@@ -285,7 +285,7 @@ export const LeadsTab: React.FC = () => {
                           onClick={() => handleSendWhatsApp(lead.phone)}
                           style={{ fontSize: '0.74rem', padding: '4px 10px', borderColor: 'rgba(37,211,102,0.4)', color: '#047857' }}
                         >
-                          💬 WhatsApp
+                          WhatsApp
                         </button>
                       </div>
                     </td>
@@ -378,10 +378,10 @@ export const LeadsTab: React.FC = () => {
                   onChange={(e) => setNewLead({ ...newLead, status: e.target.value as any })}
                   className="form-control"
                 >
-                  <option value="hot">🔥 Hot Lead (Immediate follow-up)</option>
-                  <option value="warm">⚡ Warm Lead (Interested)</option>
-                  <option value="callback">📞 Callback Requested</option>
-                  <option value="cold">❄️ Cold (General inquiry)</option>
+                  <option value="hot">Hot Lead (Immediate follow-up)</option>
+                  <option value="warm">Warm Lead (Interested)</option>
+                  <option value="callback">Callback Requested</option>
+                  <option value="cold">Cold (General inquiry)</option>
                 </select>
               </div>
 

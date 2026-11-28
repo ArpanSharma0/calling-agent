@@ -1,14 +1,31 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { apiClient } from '../../services/api';
+import { navigate, usePathname } from '../landing/router';
+import { AdminOverviewCharts } from './AdminOverviewCharts';
 import type { FinancialOverview, Reseller, Tenant, TelephonyDID } from '../../types';
 
+const inr2 = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+type AdminPage = 'overview' | 'resellers' | 'clients' | 'numbers';
+
+const PAGE_OF_PATH: Record<string, AdminPage> = {
+  '/admin/resellers': 'resellers',
+  '/admin/clients': 'clients',
+  '/admin/numbers': 'numbers',
+};
+
+const PAGE_HEAD: Record<AdminPage, { title: string; sub: string }> = {
+  overview: { title: 'Platform overview', sub: 'Revenue, margin, airtime and number inventory across every partner and client.' },
+  resellers: { title: 'Reseller partners', sub: 'Partner agencies, their wholesale rates, wallets and logins.' },
+  clients: { title: 'All clients', sub: 'Every client workspace, its rate, wallet and status.' },
+  numbers: { title: 'Number pool', sub: 'Platform phone numbers and which client each is assigned to.' },
+};
+
 export const SuperAdminConsole: React.FC = () => {
+  const page: AdminPage = PAGE_OF_PATH[usePathname()] || 'overview';
   const {
     showToast,
-    switchTenant,
-    setRole,
-    setActiveView,
     isOnboardResellerModalOpen,
     setIsOnboardResellerModalOpen,
     isOnboardTenantModalOpen,
@@ -45,7 +62,17 @@ export const SuperAdminConsole: React.FC = () => {
   const [tntCredit, setTntCredit] = useState(500.0);
   const [tntAdvisor, setTntAdvisor] = useState('Aanya');
   const [tntEsc, setTntEsc] = useState('');
+  const [tntAgentRole, setTntAgentRole] = useState('Customer Support Advisor');
+  const [tntAgentLang, setTntAgentLang] = useState('en-IN');
+  const [tntAgentGreeting, setTntAgentGreeting] = useState('');
+  const [tntAgentPersona, setTntAgentPersona] = useState('');
+  const [tntStep, setTntStep] = useState<1 | 2 | 3>(1);
+  const [tntKbPdf, setTntKbPdf] = useState<File | null>(null);
+  const [tntKbUrl, setTntKbUrl] = useState('');
+  const [isEnhancingPrompt, setIsEnhancingPrompt] = useState(false);
   const [isSubmittingTenant, setIsSubmittingTenant] = useState(false);
+  const [terminateTarget, setTerminateTarget] = useState<{ tenant_id: string; name: string } | null>(null);
+  const [isTerminating, setIsTerminating] = useState(false);
 
   // Generic Edit Modal (Price / Topup / Password)
   const [editModal, setEditModal] = useState<{
@@ -164,15 +191,35 @@ export const SuperAdminConsole: React.FC = () => {
       initial_wallet_balance: tntCredit,
       advisor_name: tntAdvisor || 'Aanya',
       escalation_number: tntEsc.trim() || undefined,
+      agent_role: tntAgentRole.trim() || 'Customer Support Advisor',
+      agent_persona: tntAgentPersona.trim() || undefined,
+      agent_greeting: tntAgentGreeting.trim() || undefined,
+      agent_language: tntAgentLang,
     });
 
     setIsSubmittingTenant(false);
 
     if (res && (res.status === 'success' || res.tenant_id)) {
-      showToast(`✓ Tenant workspace for ${tntName} launched!`, 'success');
+      const createdTid = res.tenant?.tenant_id || res.tenant_id;
+      if (createdTid && (tntKbPdf || tntKbUrl.trim())) {
+        showToast('Indexing knowledge base into RAG…', 'info');
+        const kbRes = await apiClient.adminOnboardTenantKnowledge(createdTid, tntKbPdf, tntKbUrl);
+        if (kbRes.success) {
+          showToast(`✓ Workspace, ${kbRes.chunks_ingested} knowledge chunks & first agent ready!`, 'success');
+        } else {
+          showToast(`Workspace created, but knowledge upload had an issue: ${kbRes.message}`, 'warning');
+        }
+      } else {
+        showToast(`✓ Tenant workspace & first agent for ${tntName} launched!`, 'success');
+      }
       setIsOnboardTenantModalOpen(false);
+      setTntStep(1);
       setTntName('');
       setTntEmail('');
+      setTntKbPdf(null);
+      setTntKbUrl('');
+      setTntAgentGreeting('');
+      setTntAgentPersona('');
       await loadData();
     } else {
       showToast(res?.message || res?.detail || 'Tenant workspace could not be created.', 'error');
@@ -243,7 +290,7 @@ export const SuperAdminConsole: React.FC = () => {
     <div id="panel-admin" className="panel active">
       {isLoading && !overview && (
         <div style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)' }}>
-          Loading SuperAdmin cluster infrastructure... ⏳
+          Loading SuperAdmin cluster infrastructure...
         </div>
       )}
 
@@ -251,89 +298,98 @@ export const SuperAdminConsole: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>👑</span> Platform Infrastructure & Profit Oversight
-            <span className="badge badge-amber" style={{ fontSize: '0.72rem' }}>SuperAdmin</span>
+            {PAGE_HEAD[page].title}
           </h2>
           <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-            Global monitoring across registered reseller partner agencies and direct client tenants.
+            {PAGE_HEAD[page].sub}
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button
+          {page === 'overview' && <button
             type="button"
             className="btn btn-primary btn-sm"
             onClick={() => setIsOnboardResellerModalOpen(true)}
-            style={{ padding: '7px 16px', fontWeight: 700, background: '#2B2118', color: '#FAF8F5' }}
+            style={{ padding: '7px 16px', fontWeight: 700, background: 'var(--accent)', color: '#FFFFFF' }}
           >
-            + Onboard Partner Agency 🚀
-          </button>
-          <button
+            + Onboard Partner Agency
+          </button>}
+          {page === 'overview' && <button
             type="button"
             className="btn btn-outline btn-sm"
             onClick={async () => {
               await loadData();
-              showToast('Refreshed global platform telemetry', 'info');
+              showToast('Refreshed platform data', 'info');
             }}
           >
-            Refresh Telemetry 🔄
-          </button>
+            Refresh
+          </button>}
         </div>
       </div>
 
+      {page === 'overview' && (<>
       {/* ── 2. STAT METRICS GRID (MATCHING ADMIN.HTML) ── */}
-      <div className="stat-grid" style={{ marginBottom: '24px' }}>
-        <div className="stat-card card-interactive">
-          <div className="stat-label">Active Tenants</div>
-          <div className="stat-val">{overview?.total_tenants_active ?? tenants.length}</div>
-          <div className="stat-sub">Across direct & partner agencies</div>
+      <div className="stat-grid" style={{ marginBottom: '20px' }}>
+        <div className="stat-card">
+          <div className="stat-label">Billed to clients</div>
+          <div className="stat-val">{inr2(overview?.gross_revenue_inr ?? 0)}</div>
+          <div className="stat-sub">All time, across every client</div>
         </div>
-
-        <div className="stat-card card-interactive">
-          <div className="stat-label">Platform Net Profit</div>
-          <div className="stat-val" style={{ color: 'var(--emerald)' }}>
-            ₹{(overview?.platform_net_profit_inr ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </div>
-          <div className="stat-sub">After ₹2.00/min buffered cost</div>
+        <div className="stat-card">
+          <div className="stat-label">Platform profit</div>
+          <div className="stat-val">{inr2(overview?.platform_net_profit_inr ?? 0)}</div>
+          <div className="stat-sub">After calling cost and partner commission</div>
         </div>
-
-        <div className="stat-card card-interactive">
-          <div className="stat-label">Operational Base Cost</div>
-          <div className="stat-val" style={{ color: '#FBBF24' }}>
-            ₹{(overview?.base_cost_per_min ?? 2.0).toFixed(2)}/min
-          </div>
-          <div className="stat-sub" style={{ color: '#9CA3AF' }}>Includes ₹0.20 safe buffer (real ₹1.80)</div>
+        <div className="stat-card">
+          <div className="stat-label">Call minutes</div>
+          <div className="stat-val">{(overview?.gross_airtime_minutes ?? 0).toLocaleString('en-IN')}</div>
+          <div className="stat-sub">Cost ₹{(overview?.base_cost_per_min ?? 2).toFixed(2)} per minute</div>
         </div>
-
-        <div className="stat-card card-interactive">
-          <div className="stat-label">Total Billed Airtime</div>
-          <div className="stat-val">{overview?.gross_airtime_minutes ?? 0}m</div>
-          <div className="stat-sub">Across Asterisk & Exotel lines</div>
+        <div className="stat-card">
+          <div className="stat-label">Active clients</div>
+          <div className="stat-val">{overview?.total_tenants_active ?? tenants.filter((t) => t.status === 'active').length}</div>
+          <div className="stat-sub">{overview?.total_resellers_active ?? resellers.length} partner{(overview?.total_resellers_active ?? resellers.length) === 1 ? '' : 's'}</div>
         </div>
-
-        <div className="stat-card card-interactive">
-          <div className="stat-label">Master DID Inventory</div>
-          <div className="stat-val" style={{ color: 'var(--cyan)', fontSize: '1.3rem' }}>
-            {overview?.available_dids ?? 0} Avail / {overview?.total_dids ?? pool.length} Total
-          </div>
-          <div className="stat-sub">Virtual numbers inventory</div>
+        <div className="stat-card">
+          <div className="stat-label">Free numbers</div>
+          <div className="stat-val">{overview?.available_dids ?? pool.filter((d) => d.status === 'available').length}</div>
+          <div className="stat-sub">of {overview?.total_dids ?? pool.length} in the pool</div>
         </div>
       </div>
 
+        <AdminOverviewCharts overview={overview} tenants={tenants} pool={pool} />
+
+        <div className="adm-links">
+          {([
+            { to: '/admin/resellers', title: 'Reseller partners', meta: `${resellers.length} partner${resellers.length === 1 ? '' : 's'}`, sub: 'Wholesale rates, wallets and logins' },
+            { to: '/admin/clients', title: 'All clients', meta: `${tenants.filter((t) => t.status !== 'terminated').length} active of ${tenants.length}`, sub: 'Rates, wallets and workspace status' },
+            { to: '/admin/numbers', title: 'Number pool', meta: `${pool.filter((d) => d.status === 'available').length} free of ${pool.length}`, sub: 'Assign phone numbers to clients' },
+            { to: '/admin/features', title: 'Plans & features', meta: 'Limits and requests', sub: 'Approve feature requests per client' },
+          ]).map((l) => (
+            <button key={l.to} type="button" className="card adm-link" onClick={() => { navigate(l.to); window.scrollTo({ top: 0 }); }}>
+              <span className="adm-link-title">{l.title}</span>
+              <span className="adm-link-meta">{l.meta}</span>
+              <span className="adm-link-sub">{l.sub}</span>
+            </button>
+          ))}
+        </div>
+      </>)}
+
+      {page === 'resellers' && (<>
       {/* ── 3. RESELLER PARTNERS TABLE (#section-admin-resellers) ── */}
       <div id="section-admin-resellers" className="card" style={{ marginBottom: '20px' }}>
         <div className="card-header">
           <div>
-            <h3>🤝 Registered Reseller Partners & Agencies</h3>
-            <p>Wholesale rate agreements, agency wallet balances, and client portfolios.</p>
+            <h3>Partner agencies</h3>
+            <p>{resellers.length} partner{resellers.length === 1 ? '' : 's'} on the platform</p>
           </div>
           <div style={{ display: 'flex', gap: '10px' }}>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => setIsOnboardResellerModalOpen(true)}
-              style={{ background: '#2B2118', color: '#FAF8F5' }}
+              style={{ background: 'var(--accent)', color: '#FFFFFF' }}
             >
-              + Onboard Partner Agency 🚀
+              + Onboard Partner Agency
             </button>
             <button
               type="button"
@@ -343,7 +399,7 @@ export const SuperAdminConsole: React.FC = () => {
                 showToast('Refreshed partner agencies', 'info');
               }}
             >
-              Refresh 🔄
+              Refresh
             </button>
           </div>
         </div>
@@ -386,7 +442,7 @@ export const SuperAdminConsole: React.FC = () => {
                         <code style={{ color: 'var(--cyan)', fontFamily: 'var(--font-mono)' }}>{r.reseller_id}</code>
                       </td>
                       <td>
-                        <strong style={{ color: '#6366F1' }}>₹{wholesale}/min</strong>
+                        <strong style={{ color: 'var(--brand)' }}>₹{wholesale}/min</strong>
                       </td>
                       <td style={{ color: 'var(--emerald)', fontWeight: 700 }}>₹{wallet}</td>
                       <td>
@@ -398,7 +454,7 @@ export const SuperAdminConsole: React.FC = () => {
                         </span>
                       </td>
                       <td>
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <div className="adm-actions">
                           <button
                             type="button"
                             className="btn btn-outline btn-sm"
@@ -453,7 +509,7 @@ export const SuperAdminConsole: React.FC = () => {
                             }}
                             style={{ fontSize: '0.72rem', padding: '4px 8px' }}
                           >
-                            ✏️ Rate
+                            Rate
                           </button>
                           <button
                             type="button"
@@ -472,10 +528,10 @@ export const SuperAdminConsole: React.FC = () => {
                                 hint: 'Client agency will immediately use this password to access their profit portal.',
                               });
                             }}
-                            style={{ fontSize: '0.72rem', padding: '4px 8px', borderColor: '#818CF8', color: '#6366F1' }}
+                            style={{ fontSize: '0.72rem', padding: '4px 8px', borderColor: 'var(--brand)', color: 'var(--brand)' }}
                             title="Reset login password"
                           >
-                            🔑 Password
+                            Password
                           </button>
                         </div>
                       </td>
@@ -488,21 +544,24 @@ export const SuperAdminConsole: React.FC = () => {
         </div>
       </div>
 
+      </>)}
+
+      {page === 'clients' && (<>
       {/* ── 4. ALL TENANTS TABLE (#section-admin-tenants) ── */}
       <div id="section-admin-tenants" className="card" style={{ marginBottom: '20px' }}>
         <div className="card-header">
           <div>
-            <h3>🏢 All Platform Tenants & Enterprise Workspaces</h3>
-            <p>Global monitoring, partner attribution, retail rates, and direct client administration.</p>
+            <h3>Client workspaces</h3>
+            <p>{tenants.length} workspace{tenants.length === 1 ? '' : 's'}, direct and through partners</p>
           </div>
           <div style={{ display: 'flex', gap: '10px' }}>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => setIsOnboardTenantModalOpen(true)}
-              style={{ background: '#2B2118', color: '#FAF8F5' }}
+              style={{ background: 'var(--accent)', color: '#FFFFFF' }}
             >
-              + Onboard New Tenant 🚀
+              + Onboard New Tenant
             </button>
             <button
               type="button"
@@ -512,7 +571,7 @@ export const SuperAdminConsole: React.FC = () => {
                 showToast('Refreshed tenants list', 'info');
               }}
             >
-              Refresh 🔄
+              Refresh
             </button>
           </div>
         </div>
@@ -521,12 +580,12 @@ export const SuperAdminConsole: React.FC = () => {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Business / Client</th>
-                <th>Tenant UID</th>
+                <th>Client</th>
+                <th>Plan</th>
                 <th>Attribution</th>
                 <th>Assigned DID</th>
-                <th>Retail Rate</th>
-                <th>Prepaid Wallet</th>
+                <th>Rate</th>
+                <th>Credits</th>
                 <th>Traffic</th>
                 <th>Status</th>
                 <th>Actions</th>
@@ -551,9 +610,12 @@ export const SuperAdminConsole: React.FC = () => {
                         <strong>{t.name || t.company_name}</strong>
                         <br />
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{t.email}</span>
+                        <div className="pf-mono">{t.tenant_id}</div>
                       </td>
                       <td>
-                        <code style={{ color: 'var(--cyan)', fontFamily: 'var(--font-mono)' }}>{t.tenant_id}</code>
+                        <span className="badge badge-indigo" style={{ textTransform: 'uppercase', fontSize: '0.7rem' }}>
+                          {t.plan || 'starter'}
+                        </span>
                       </td>
                       <td>
                         {isDirect ? (
@@ -565,25 +627,33 @@ export const SuperAdminConsole: React.FC = () => {
                         )}
                       </td>
                       <td>
-                        <code style={{ color: '#6366F1', fontFamily: 'var(--font-mono)' }}>
+                        <code style={{ color: 'var(--brand)', fontFamily: 'var(--font-mono)' }}>
                           {t.assigned_did || 'Unassigned'}
                         </code>
                       </td>
-                      <td>₹{retail}/min</td>
-                      <td style={{ color: t.wallet_balance > 100 ? 'var(--emerald)' : 'var(--amber)', fontWeight: 700 }}>
-                        ₹{wallet}
+                      <td>{retail}/min</td>
+                      <td style={{ color: t.wallet_balance < 0 ? 'var(--rose)' : t.wallet_balance > 100 ? 'var(--emerald)' : 'var(--amber)', fontWeight: 700 }}>
+                        {wallet}
                       </td>
                       <td>
                         {Number(t.total_airtime_minutes ?? 0).toFixed(1)}m
                         {t.total_calls ? ` (${t.total_calls} calls)` : ''}
                       </td>
                       <td>
-                        <span className={`badge ${t.status === 'active' ? 'badge-emerald' : 'badge-amber'}`}>
+                        <span
+                          className={`badge ${
+                            t.status === 'terminated'
+                              ? 'badge-rose'
+                              : t.status === 'suspended'
+                              ? 'badge-amber'
+                              : 'badge-emerald'
+                          }`}
+                        >
                           {t.status || 'active'}
                         </span>
                       </td>
                       <td>
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <div className="adm-actions adm-actions-2">
                           <button
                             type="button"
                             className="btn btn-outline btn-sm"
@@ -593,18 +663,18 @@ export const SuperAdminConsole: React.FC = () => {
                                 targetType: 'tenant',
                                 action: 'topup',
                                 id: t.tenant_id,
-                                title: 'Top Up Tenant Client Talktime',
-                                subtitle: `Allocate prepaid call airtime credits to: ${t.tenant_id}`,
-                                label: 'Topup Amount (INR)',
-                                prefix: '₹',
-                                suffix: 'INR',
+                                title: 'Add credits',
+                                subtitle: `Add credits to ${t.name || t.tenant_id} (1 credit = ₹1)`,
+                                label: 'Credits to add',
+                                prefix: '',
+                                suffix: 'credits',
                                 value: 500,
                                 presets: [
-                                  { label: '+₹500', value: 500 },
-                                  { label: '+₹1,000', value: 1000 },
-                                  { label: '+₹2,500', value: 2500 },
+                                  { label: '+500', value: 500 },
+                                  { label: '+1,000', value: 1000 },
+                                  { label: '+2,500', value: 2500 },
                                 ],
-                                hint: 'Funds the client wallet for outbound and inbound AI telephone calls.',
+                                hint: 'Shows in the client’s credit history as “Credits added”. Calls use credits by the second at the client’s rate.',
                               });
                             }}
                             style={{ fontSize: '0.72rem', padding: '4px 8px' }}
@@ -620,23 +690,23 @@ export const SuperAdminConsole: React.FC = () => {
                                 targetType: 'tenant',
                                 action: 'rate',
                                 id: t.tenant_id,
-                                title: 'Update Client Retail Rate',
-                                subtitle: `Configure billing rate per minute for: ${t.tenant_id}`,
-                                label: 'Retail Rate (INR per minute)',
-                                prefix: '₹',
-                                suffix: '/min',
+                                title: 'Calling rate',
+                                subtitle: `Credits charged per minute of call for ${t.name || t.tenant_id}`,
+                                label: 'Credits per minute',
+                                prefix: '',
+                                suffix: 'credits/min',
                                 value: Number(t.rate_per_min || 5.0),
                                 presets: [
-                                  { label: '₹4.00/m', value: 4.0 },
-                                  { label: '₹5.00/m', value: 5.0 },
-                                  { label: '₹6.00/m', value: 6.0 },
+                                  { label: '4/min', value: 4.0 },
+                                  { label: '5/min', value: 5.0 },
+                                  { label: '6/min', value: 6.0 },
                                 ],
-                                hint: 'Per-minute billing rate deducted from prepaid wallet balance during calls.',
+                                hint: 'Charged by the second: at 5 credits/min, a 2-minute call uses 10 credits.',
                               });
                             }}
                             style={{ fontSize: '0.72rem', padding: '4px 8px' }}
                           >
-                            ✏️ Rate
+                            Rate
                           </button>
                           <button
                             type="button"
@@ -655,24 +725,46 @@ export const SuperAdminConsole: React.FC = () => {
                                 hint: 'Tenant client will immediately authenticate into their workspace using this password.',
                               });
                             }}
-                            style={{ fontSize: '0.72rem', padding: '4px 8px', borderColor: '#818CF8', color: '#6366F1' }}
+                            style={{ fontSize: '0.72rem', padding: '4px 8px', borderColor: 'var(--brand)', color: 'var(--brand)' }}
                             title="Reset client login password"
                           >
-                            🔑 Password
+                            Password
                           </button>
                           <button
                             type="button"
-                            className="btn btn-primary btn-sm"
+                            className="btn btn-outline btn-sm"
                             onClick={async () => {
-                              await switchTenant(t.tenant_id);
-                              setRole('tenant');
-                              setActiveView('overview');
-                              showToast(`Switched into workspace for ${t.name}!`, 'success');
+                              const nextStatus = t.status === 'active' ? 'suspended' : 'active';
+                              const res = await apiClient.updateTenantStatus(t.tenant_id, nextStatus);
+                              showToast(res.message, res.success ? 'success' : 'error');
+                              if (res.success) await loadData();
                             }}
-                            style={{ fontSize: '0.72rem', padding: '4px 8px', background: '#2B2118', color: '#FAF8F5' }}
+                            style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+                            title={t.status === 'active' ? 'Suspend client access' : 'Reactivate client'}
                           >
-                            Workspace →
+                            {t.status === 'active' ? 'Suspend' : 'Activate'}
                           </button>
+                          {t.status !== 'terminated' && (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() =>
+                                setTerminateTarget({
+                                  tenant_id: t.tenant_id,
+                                  name: t.name || t.company_name || t.tenant_id,
+                                })
+                              }
+                              style={{
+                                fontSize: '0.72rem',
+                                padding: '4px 8px',
+                                color: 'var(--rose)',
+                                borderColor: 'rgba(158, 55, 48, 0.4)',
+                              }}
+                              title="Terminate client workspace"
+                            >
+                              Terminate
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -684,12 +776,15 @@ export const SuperAdminConsole: React.FC = () => {
         </div>
       </div>
 
+      </>)}
+
+      {page === 'numbers' && (<>
       {/* ── 5. MASTER DID INVENTORY POOL (#section-admin-pool) ── */}
       <div id="section-admin-pool" className="card">
         <div className="card-header">
           <div>
-            <h3>📞 Master Telephony DID Inventory Pool</h3>
-            <p>Allocate virtual phone numbers from master pool to newly onboarded tenants.</p>
+            <h3>Phone numbers</h3>
+            <p>Add numbers to the pool, then assign them to clients.</p>
           </div>
         </div>
 
@@ -716,9 +811,9 @@ export const SuperAdminConsole: React.FC = () => {
             type="submit"
             disabled={isAddingDid}
             className="btn btn-primary btn-sm"
-            style={{ background: '#2B2118', color: '#FAF8F5' }}
+            style={{ background: 'var(--accent)', color: '#FFFFFF' }}
           >
-            {isAddingDid ? 'Adding... ⏳' : '+ Add Number to Pool'}
+            {isAddingDid ? 'Adding...' : '+ Add Number to Pool'}
           </button>
         </form>
 
@@ -778,6 +873,8 @@ export const SuperAdminConsole: React.FC = () => {
         </div>
       </div>
 
+      </>)}
+
       {/* ── 6. ONBOARD RESELLER PARTNER MODAL ── */}
       {isOnboardResellerModalOpen && (
         <div
@@ -790,7 +887,7 @@ export const SuperAdminConsole: React.FC = () => {
           <div className="modal-container" style={{ maxWidth: '580px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header">
               <div className="modal-title-group">
-                <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>🤝 Provision New Reseller Partner Agency</h3>
+                <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>Provision New Reseller Partner Agency</h3>
                 <p style={{ margin: '4px 0 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                   Set agency wholesale pricing agreement and create partner portal credentials
                 </p>
@@ -906,7 +1003,7 @@ export const SuperAdminConsole: React.FC = () => {
                 </div>
               </div>
 
-              <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#FAF8F5' }}>
+              <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#FFFFFF' }}>
                 <button
                   type="button"
                   className="btn btn-outline"
@@ -919,9 +1016,9 @@ export const SuperAdminConsole: React.FC = () => {
                   type="submit"
                   disabled={isSubmittingReseller}
                   className="btn btn-primary"
-                  style={{ padding: '9px 20px', background: '#2B2118', color: '#FAF8F5' }}
+                  style={{ padding: '9px 20px', background: 'var(--accent)', color: '#FFFFFF' }}
                 >
-                  {isSubmittingReseller ? 'Provisioning... ⏳' : 'Provision Reseller Agency 🚀'}
+                  {isSubmittingReseller ? 'Provisioning...' : 'Provision Reseller Agency'}
                 </button>
               </div>
             </form>
@@ -941,7 +1038,7 @@ export const SuperAdminConsole: React.FC = () => {
           <div className="modal-container" style={{ maxWidth: '620px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header">
               <div className="modal-title-group">
-                <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>🏢 Onboard Enterprise Tenant (Admin)</h3>
+                <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>Onboard Enterprise Tenant (Admin)</h3>
                 <p style={{ margin: '4px 0 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                   Provision voicebot workspace and bind to a Reseller Partner or Direct
                 </p>
@@ -957,167 +1054,386 @@ export const SuperAdminConsole: React.FC = () => {
             </div>
 
             <form onSubmit={handleOnboardTenantSubmit}>
-              <div className="modal-body" style={{ padding: '20px 24px' }}>
-                <div className="form-group" style={{ marginBottom: '14px' }}>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
-                    Company / Brand Name *
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="e.g. Apex Health Clinic"
-                    value={tntName}
-                    onChange={(e) => setTntName(e.target.value)}
-                    required
-                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
-                  />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: '14px' }}>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
-                    Tenant Work Email *
-                  </label>
-                  <input
-                    type="email"
-                    className="form-control"
-                    placeholder="admin@apexhealth.in"
-                    value={tntEmail}
-                    onChange={(e) => setTntEmail(e.target.value)}
-                    required
-                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
-                  />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: '14px' }}>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
-                    Portal Login Password *
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={tntPassword}
-                    onChange={(e) => setTntPassword(e.target.value)}
-                    required
-                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
-                  />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: '14px' }}>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
-                    Partner / Reseller Attribution
-                  </label>
-                  <select
-                    className="form-control"
-                    value={tntReseller}
-                    onChange={(e) => setTntReseller(e.target.value)}
-                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
+              {/* 3-Step Indicator */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', padding: '14px 24px 0', background: 'var(--bg-surface-subtle)', borderBottom: '1px solid var(--border)' }}>
+                {[
+                  { num: 1 as const, label: '1. Account & Plan' },
+                  { num: 2 as const, label: '2. Knowledge Base' },
+                  { num: 3 as const, label: '3. First AI Agent' },
+                ].map((s) => (
+                  <button
+                    key={s.num}
+                    type="button"
+                    onClick={() => {
+                      if (s.num > 1 && (!tntName.trim() || !tntEmail.trim() || !tntPassword)) {
+                        showToast('Fill Company Name, Work Email, and Password first.', 'warning');
+                        return;
+                      }
+                      setTntStep(s.num);
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      borderBottom: tntStep === s.num ? '3px solid var(--accent)' : '3px solid transparent',
+                      padding: '8px 4px 12px',
+                      fontSize: '0.82rem',
+                      fontWeight: tntStep === s.num ? 800 : 600,
+                      color: tntStep === s.num ? 'var(--text-primary)' : 'var(--text-muted)',
+                      cursor: 'pointer',
+                    }}
                   >
-                    <option value="direct">Direct Platform Client (No Reseller)</option>
-                    {resellers.map((r) => (
-                      <option key={r.reseller_id} value={r.reseller_id}>
-                        {r.company_name} ({r.reseller_id})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>
-                  <div className="form-group">
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
-                      Plan Tier
-                    </label>
-                    <select
-                      className="form-control"
-                      value={tntPlan}
-                      onChange={(e) => setTntPlan(e.target.value)}
-                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
-                    >
-                      <option value="growth">Growth Plan</option>
-                      <option value="starter">Starter Plan</option>
-                      <option value="enterprise">Enterprise BYOC</option>
-                    </select>
-                  </div>
-
-                  <div className="form-group">
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
-                      Retail Selling Rate (INR / min)
-                    </label>
-                    <input
-                      type="number"
-                      className="form-control"
-                      value={tntRate}
-                      step="any"
-                      min="0.01"
-                      onChange={(e) => setTntRate(parseFloat(e.target.value) || 0)}
-                      required
-                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>
-                  <div className="form-group">
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
-                      Initial Prepaid Credit (INR)
-                    </label>
-                    <input
-                      type="number"
-                      className="form-control"
-                      value={tntCredit}
-                      step="any"
-                      min="1"
-                      onChange={(e) => setTntCredit(parseFloat(e.target.value) || 0)}
-                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
-                      AI Advisor Name
-                    </label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      value={tntAdvisor}
-                      onChange={(e) => setTntAdvisor(e.target.value)}
-                      placeholder="e.g. Aanya"
-                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group" style={{ marginBottom: '8px' }}>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
-                    Human Escalation Number
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={tntEsc}
-                    onChange={(e) => setTntEsc(e.target.value)}
-                    placeholder="+91XXXXXXXXXX"
-                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', fontFamily: 'var(--font-mono)' }}
-                  />
-                </div>
+                    {s.label}
+                  </button>
+                ))}
               </div>
 
-              <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#FAF8F5' }}>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => setIsOnboardTenantModalOpen(false)}
-                  style={{ padding: '8px 18px' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingTenant}
-                  className="btn btn-primary"
-                  style={{ padding: '9px 20px', background: '#2B2118', color: '#FAF8F5' }}
-                >
-                  {isSubmittingTenant ? 'Launching... ⏳' : 'Launch Tenant Workspace 🚀'}
-                </button>
+              <div className="modal-body" style={{ padding: '20px 24px' }}>
+                {tntStep === 1 && (
+                  <>
+                    <div className="form-group" style={{ marginBottom: '14px' }}>
+                      <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
+                        Company / Brand Name *
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. Apex Health Clinic"
+                        value={tntName}
+                        onChange={(e) => setTntName(e.target.value)}
+                        required
+                        style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>
+                      <div className="form-group">
+                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
+                          Tenant Work Email *
+                        </label>
+                        <input
+                          type="email"
+                          className="form-control"
+                          placeholder="admin@apexhealth.in"
+                          value={tntEmail}
+                          onChange={(e) => setTntEmail(e.target.value)}
+                          required
+                          style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
+                          Portal Login Password *
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={tntPassword}
+                          onChange={(e) => setTntPassword(e.target.value)}
+                          required
+                          style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: '14px' }}>
+                      <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
+                        Partner / Reseller Attribution
+                      </label>
+                      <select
+                        className="form-control"
+                        value={tntReseller}
+                        onChange={(e) => setTntReseller(e.target.value)}
+                        style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
+                      >
+                        <option value="direct">Direct Platform Client (No Reseller)</option>
+                        {resellers.map((r) => (
+                          <option key={r.reseller_id} value={r.reseller_id}>
+                            {r.company_name} ({r.reseller_id})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>
+                      <div className="form-group">
+                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
+                          Plan Tier
+                        </label>
+                        <select
+                          className="form-control"
+                          value={tntPlan}
+                          onChange={(e) => setTntPlan(e.target.value)}
+                          style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
+                        >
+                          <option value="growth">Growth Plan</option>
+                          <option value="starter">Starter Plan</option>
+                          <option value="enterprise">Enterprise BYOC</option>
+                        </select>
+                      </div>
+
+                      <div className="form-group">
+                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
+                          Retail Selling Rate (INR / min)
+                        </label>
+                        <input
+                          type="number"
+                          className="form-control"
+                          value={tntRate}
+                          step="any"
+                          min="0.01"
+                          onChange={(e) => setTntRate(parseFloat(e.target.value) || 0)}
+                          required
+                          style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                      <div className="form-group">
+                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
+                          Initial Prepaid Credit (INR)
+                        </label>
+                        <input
+                          type="number"
+                          className="form-control"
+                          value={tntCredit}
+                          step="any"
+                          min="1"
+                          onChange={(e) => setTntCredit(parseFloat(e.target.value) || 0)}
+                          style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
+                          Human Escalation Number
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={tntEsc}
+                          onChange={(e) => setTntEsc(e.target.value)}
+                          placeholder="+91XXXXXXXXXX"
+                          style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', fontFamily: 'var(--font-mono)' }}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {tntStep === 2 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div style={{ padding: '14px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--bg-surface-subtle)' }}>
+                      <div style={{ fontWeight: 800, fontSize: '0.9rem', marginBottom: '4px' }}>📚 Upload Company Knowledge PDF</div>
+                      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 10px' }}>
+                        Upload a brochure, pricing sheet, or FAQ PDF. It will be chunked and indexed strictly for{' '}
+                        <strong>{tntName || 'this client'}</strong>.
+                      </p>
+                      <input
+                        type="file"
+                        accept=".pdf"
+                        className="form-control"
+                        onChange={(e) => setTntKbPdf(e.target.files?.[0] || null)}
+                      />
+                      {tntKbPdf && (
+                        <div style={{ fontSize: '0.78rem', color: 'var(--emerald)', marginTop: '6px', fontWeight: 600 }}>
+                          ✓ Selected: {tntKbPdf.name}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ padding: '14px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--bg-surface-subtle)' }}>
+                      <div style={{ fontWeight: 800, fontSize: '0.9rem', marginBottom: '4px' }}>🌐 Or Crawl Website URL</div>
+                      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 10px' }}>
+                        Optional: paste their website URL to automatically extract and index company info into RAG.
+                      </p>
+                      <input
+                        type="text"
+                        className="form-control"
+                        value={tntKbUrl}
+                        onChange={(e) => setTntKbUrl(e.target.value)}
+                        placeholder="https://example.com"
+                        style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {tntStep === 3 && (
+                  <div
+                    style={{
+                      padding: '14px',
+                      borderRadius: '12px',
+                      border: '1px solid var(--border)',
+                      background: 'var(--bg-surface-subtle)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                      <div>
+                        <div style={{ fontSize: '0.9rem', fontWeight: 800 }}>🤖 Setup First AI Agent</div>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                          Creates their default voice agent immediately on launch
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={isEnhancingPrompt}
+                        onClick={async () => {
+                          setIsEnhancingPrompt(true);
+                          const enhanced = await apiClient.enhanceAgentPrompt(
+                            {
+                              prompt: tntAgentPersona,
+                              business_name: tntName.trim() || 'our company',
+                              agent_name: tntAdvisor.trim() || 'Aanya',
+                              role_title: tntAgentRole.trim() || 'Customer Support Advisor',
+                              language: tntAgentLang,
+                            },
+                            true
+                          );
+                          setIsEnhancingPrompt(false);
+                          if (enhanced) {
+                            setTntAgentPersona(enhanced.enhanced_prompt);
+                            if (!tntAgentGreeting.trim() && enhanced.suggested_greeting) {
+                              setTntAgentGreeting(enhanced.suggested_greeting);
+                            }
+                            showToast('✨ Prompt enhanced for voice calls!', 'success');
+                          } else {
+                            showToast('Could not enhance prompt right now.', 'error');
+                          }
+                        }}
+                        style={{ fontSize: '0.76rem', padding: '5px 10px' }}
+                      >
+                        {isEnhancingPrompt ? 'Enhancing…' : '✨ Enhance Prompt'}
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '12px' }}>
+                      <div className="form-group">
+                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '5px' }}>
+                          Agent Name
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={tntAdvisor}
+                          onChange={(e) => setTntAdvisor(e.target.value)}
+                          placeholder="e.g. Aanya"
+                          style={{ width: '100%', padding: '8px 10px', borderRadius: '8px' }}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '5px' }}>
+                          Agent Role
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={tntAgentRole}
+                          onChange={(e) => setTntAgentRole(e.target.value)}
+                          placeholder="e.g. Admissions Counselor"
+                          style={{ width: '100%', padding: '8px 10px', borderRadius: '8px' }}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '5px' }}>
+                          Language
+                        </label>
+                        <select
+                          className="form-control"
+                          value={tntAgentLang}
+                          onChange={(e) => setTntAgentLang(e.target.value)}
+                          style={{ width: '100%', padding: '8px 10px', borderRadius: '8px' }}
+                        >
+                          <option value="en-IN">English (India)</option>
+                          <option value="hi-IN">Hindi / Hinglish</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: '12px' }}>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '5px' }}>
+                        First Turn Welcome Greeting
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        value={tntAgentGreeting}
+                        onChange={(e) => setTntAgentGreeting(e.target.value)}
+                        placeholder={`Hello! This is ${tntAdvisor || 'Aanya'} from ${tntName || 'our team'}. How can I help you today?`}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px' }}
+                      />
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '5px' }}>
+                        Agent System Prompt / Persona (type a short idea &amp; click ✨ Enhance Prompt)
+                      </label>
+                      <textarea
+                        rows={4}
+                        className="form-control"
+                        value={tntAgentPersona}
+                        onChange={(e) => setTntAgentPersona(e.target.value)}
+                        placeholder="e.g. Answer questions about dental appointments, clinic hours, and book consultations."
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', background: '#FFFFFF' }}>
+                <div>
+                  {tntStep > 1 && (
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => setTntStep((tntStep - 1) as 1 | 2 | 3)}
+                      style={{ padding: '8px 16px' }}
+                    >
+                      ← Back
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => {
+                      setIsOnboardTenantModalOpen(false);
+                      setTntStep(1);
+                    }}
+                    style={{ padding: '8px 18px' }}
+                  >
+                    Cancel
+                  </button>
+                  {tntStep < 3 ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        if (tntStep === 1 && (!tntName.trim() || !tntEmail.trim() || !tntPassword)) {
+                          showToast('Please enter Company Name, Work Email, and Password.', 'warning');
+                          return;
+                        }
+                        setTntStep((tntStep + 1) as 1 | 2 | 3);
+                      }}
+                      style={{ padding: '9px 20px', background: 'var(--accent)', color: '#FFFFFF' }}
+                    >
+                      {tntStep === 1 ? 'Next: Knowledge Base →' : 'Next: Setup Agent →'}
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={isSubmittingTenant}
+                      className="btn btn-primary"
+                      style={{ padding: '9px 20px', background: 'var(--accent)', color: '#FFFFFF' }}
+                    >
+                      {isSubmittingTenant ? 'Launching...' : 'Launch Tenant Workspace'}
+                    </button>
+                  )}
+                </div>
               </div>
             </form>
           </div>
@@ -1140,7 +1456,7 @@ export const SuperAdminConsole: React.FC = () => {
                   className="toast-icon-badge info"
                   style={{ width: '38px', height: '38px', fontSize: '1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(245,158,11,0.15)', color: '#D97706', borderRadius: '8px' }}
                 >
-                  ⚙️
+                 
                 </div>
                 <div className="modal-title-group">
                   <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 700 }}>{editModal.title}</h3>
@@ -1193,7 +1509,7 @@ export const SuperAdminConsole: React.FC = () => {
                           alignItems: 'center',
                           justifyContent: 'center',
                           padding: '0 14px',
-                          background: '#FAF8F5',
+                          background: '#FFFFFF',
                           borderRight: '1px solid var(--border)',
                           fontWeight: 750,
                           color: 'var(--brown)',
@@ -1230,7 +1546,7 @@ export const SuperAdminConsole: React.FC = () => {
                           alignItems: 'center',
                           justifyContent: 'center',
                           padding: '0 14px',
-                          background: '#FAF8F5',
+                          background: '#FFFFFF',
                           borderLeft: '1px solid var(--border)',
                           fontWeight: 650,
                           color: 'var(--text-muted)',
@@ -1260,7 +1576,7 @@ export const SuperAdminConsole: React.FC = () => {
                             padding: '5px 12px',
                             fontWeight: 650,
                             borderRadius: '8px',
-                            ...(isSelected ? { background: '#2B2118', color: '#FAF8F5', borderColor: '#2B2118' } : {}),
+                            ...(isSelected ? { background: 'var(--accent)', color: '#FFFFFF', borderColor: 'var(--accent)' } : {}),
                           }}
                         >
                           {p.label}
@@ -1276,7 +1592,7 @@ export const SuperAdminConsole: React.FC = () => {
                     fontSize: '0.8rem',
                     color: 'var(--text-muted)',
                     lineHeight: '1.45',
-                    background: '#FAF8F5',
+                    background: '#FFFFFF',
                     padding: '10px 14px',
                     borderRadius: '10px',
                     border: '1px solid var(--border-subtle)',
@@ -1285,12 +1601,12 @@ export const SuperAdminConsole: React.FC = () => {
                     gap: '8px',
                   }}
                 >
-                  <span style={{ fontSize: '0.9rem', flexShrink: 0, marginTop: '1px' }}>💡</span>
+                  
                   <span>{editModal.hint}</span>
                 </div>
               </div>
 
-              <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#FAF8F5' }}>
+              <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#FFFFFF' }}>
                 <button
                   type="button"
                   className="btn btn-outline"
@@ -1302,12 +1618,108 @@ export const SuperAdminConsole: React.FC = () => {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  style={{ padding: '8px 22px', background: '#2B2118', color: '#FAF8F5' }}
+                  style={{ padding: '8px 22px', background: 'var(--accent)', color: '#FFFFFF' }}
                 >
-                  Confirm & Save 💾
+                  Confirm & Save
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── TERMINATE CLIENT CONFIRMATION MODAL ── */}
+      {terminateTarget && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isTerminating) setTerminateTarget(null);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(28, 24, 21, 0.6)',
+            backdropFilter: 'blur(6px)',
+            zIndex: 99999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: '100%',
+              maxWidth: '460px',
+              padding: 0,
+              overflow: 'hidden',
+              background: '#FFFFFF',
+              borderRadius: '16px',
+              boxShadow: '0 24px 48px -12px rgba(28, 24, 21, 0.25)',
+            }}
+          >
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', background: 'var(--bg-surface-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--rose)' }}>
+                  Terminate Client Workspace
+                </h3>
+                <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  {terminateTarget.name} (<code>{terminateTarget.tenant_id}</code>)
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={isTerminating}
+                onClick={() => setTerminateTarget(null)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '20px 24px', fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              <p style={{ margin: '0 0 12px' }}>
+                Are you sure you want to terminate <strong>{terminateTarget.name}</strong>? This action will immediately:
+              </p>
+              <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <li>Disable dashboard &amp; API login for this client</li>
+                <li>Deactivate all of their AI voice agents &amp; workflows</li>
+                <li>Release any assigned pool phone numbers back to inventory</li>
+              </ul>
+            </div>
+
+            <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: '#FFFFFF' }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={isTerminating}
+                onClick={() => setTerminateTarget(null)}
+                style={{ padding: '8px 18px' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={isTerminating}
+                onClick={async () => {
+                  setIsTerminating(true);
+                  const res = await apiClient.updateTenantStatus(terminateTarget.tenant_id, 'terminated');
+                  setIsTerminating(false);
+                  setTerminateTarget(null);
+                  showToast(res.message, res.success ? 'success' : 'error');
+                  if (res.success) await loadData();
+                }}
+                style={{
+                  padding: '8px 20px',
+                  background: 'var(--rose)',
+                  borderColor: 'var(--rose)',
+                  color: '#FFFFFF',
+                }}
+              >
+                {isTerminating ? 'Terminating...' : 'Terminate Client'}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import { CalendarDays, CalendarRange, Clock, Contact, Database, GitBranch, Hash, Mail, MessageCircle, Phone, PhoneIncoming, Sheet, Webhook, Zap } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { getSession } from '../../services/api';
 
@@ -98,21 +100,26 @@ interface WorkflowRunDetail extends WorkflowRunSummary {
   log: { status: string; label: string; t?: string; detail?: string }[];
 }
 
-const EMOJI: Record<string, string> = {
-  bolt: '📝',
-  'phone-in': '📲',
-  phone: '📞',
-  clock: '⏱️',
-  branch: '🔀',
-  webhook: '🔗',
-  hubspot: '🟠',
-  crm: '📇',
-  sheet: '📊',
-  mail: '✉️',
-  whatsapp: '💬',
-  slack: '💼',
-  calendar: '📅',
-  notion: '🗓️',
+const STEP_ICONS: Record<string, LucideIcon> = {
+  bolt: Zap,
+  'phone-in': PhoneIncoming,
+  phone: Phone,
+  clock: Clock,
+  branch: GitBranch,
+  webhook: Webhook,
+  hubspot: Database,
+  crm: Contact,
+  sheet: Sheet,
+  mail: Mail,
+  whatsapp: MessageCircle,
+  slack: Hash,
+  calendar: CalendarDays,
+  notion: CalendarRange,
+};
+
+const StepIcon: React.FC<{ name?: string; size?: number }> = ({ name, size = 16 }) => {
+  const Icon = STEP_ICONS[name || ''] || Zap;
+  return <Icon size={size} strokeWidth={2} />;
 };
 
 const CAT_LABEL: Record<string, string> = {
@@ -128,7 +135,7 @@ const CAT_COLOR: Record<string, string> = {
   trigger: 'var(--brown)',
   calling: 'var(--emerald)',
   logic: '#6b6259',
-  crm: '#4338ca',
+  crm: 'var(--brand)',
   calendar: '#0f766e',
   message: 'var(--amber)',
 };
@@ -730,7 +737,7 @@ export const WorkflowsTab: React.FC = () => {
   if (!cat.feature_enabled) {
     return (
       <div className="card" style={{ padding: '32px', textAlign: 'center' }}>
-        <div style={{ fontSize: '2.5rem', marginBottom: '10px' }}>🔒</div>
+        <div style={{ fontSize: '2.5rem', marginBottom: '10px' }}></div>
         <h3 style={{ marginBottom: '6px' }}>Workflows aren&apos;t enabled on your plan</h3>
         <p style={{ color: 'var(--text-muted)', maxWidth: '480px', margin: '0 auto 18px', fontSize: '0.88rem' }}>
           Automate what happens after a new lead or an inbound call: AI calling, HubSpot, LeadSquared, Google Sheets,
@@ -796,7 +803,7 @@ export const WorkflowsTab: React.FC = () => {
             ) : (
               list.map((w) => (
                 <option key={w.workflow_id} value={w.workflow_id}>
-                  {w.enabled ? '🟢' : '⚪'} {w.name}
+                  {w.name}{w.enabled ? ' (on)' : ''}
                 </option>
               ))
             )}
@@ -832,7 +839,7 @@ export const WorkflowsTab: React.FC = () => {
                 : undefined
             }
           >
-            {wf?.enabled ? '🟢 On (Active)' : '⏸️ Off (Paused)'}
+            {wf?.enabled ? 'On' : 'Off'}
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => saveWorkflow().then((r) => r && showToast('Saved', 'success'))} disabled={!wf}>
             Save
@@ -867,7 +874,7 @@ export const WorkflowsTab: React.FC = () => {
             fontSize: '0.84rem',
           }}
         >
-          ⚠️ <strong>Before switching on:</strong> {wf.problems.slice(0, 6).join(' · ')}
+          <strong>Before switching on:</strong> {wf.problems.slice(0, 6).join(' · ')}
         </div>
       )}
 
@@ -880,7 +887,7 @@ export const WorkflowsTab: React.FC = () => {
             className={`btn btn-sm ${subTab === t ? 'btn-primary' : 'btn-outline'}`}
             onClick={() => setSubTab(t)}
           >
-            {t === 'builder' ? '🔀 Builder' : t === 'templates' ? '✨ Templates' : '📜 Runs'}
+            {t === 'builder' ? 'Builder' : t === 'templates' ? 'Templates' : 'Runs'}
           </button>
         ))}
       </div>
@@ -964,7 +971,7 @@ export const WorkflowsTab: React.FC = () => {
                         cursor: 'pointer',
                       }}
                     >
-                      <span>{EMOJI[s?.icon || ''] || '⚡'}</span>
+                      <span style={{ display: 'inline-flex', color: 'var(--brand)' }}><StepIcon name={s?.icon} /></span>
                       <span>{p.label}</span>
                     </button>
                   </React.Fragment>
@@ -1191,7 +1198,7 @@ export const WorkflowsTab: React.FC = () => {
                       />
                     )}
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
-                      <span style={{ fontSize: '1.15rem', lineHeight: 1.2 }}>{EMOJI[s.icon] || '⚡'}</span>
+                      <span style={{ display: 'inline-flex', color: 'var(--brand)' }}><StepIcon name={s.icon} size={17} /></span>
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: catColor }}>
                           {CAT_LABEL[s.category] || s.category}
@@ -1278,7 +1285,7 @@ export const WorkflowsTab: React.FC = () => {
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
                   <span className="badge badge-indigo">{graph.nodes.length} steps</span>
                   <span className={`badge ${wf.enabled ? 'badge-emerald' : 'badge-amber'}`}>
-                    {wf.enabled ? '🟢 On' : '⏸️ Off'}
+                    {wf.enabled ? 'On' : 'Off'}
                   </span>
                 </div>
                 <p style={{ fontSize: '0.83rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
@@ -1296,7 +1303,7 @@ export const WorkflowsTab: React.FC = () => {
                       marginBottom: '14px',
                     }}
                   >
-                    <h4 style={{ fontSize: '0.85rem', fontWeight: 700, margin: '0 0 6px' }}>🔗 Your lead webhook</h4>
+                    <h4 style={{ fontSize: '0.85rem', fontWeight: 700, margin: '0 0 6px' }}>Your lead webhook</h4>
                     <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0 0 8px' }}>
                       Send JSON or form fields with <b>phone</b>, <b>name</b>, <b>email</b>, and interest.
                     </p>
@@ -1364,7 +1371,7 @@ export const WorkflowsTab: React.FC = () => {
             ) : (
               <div>
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', marginBottom: '12px' }}>
-                  <span style={{ fontSize: '1.35rem' }}>{EMOJI[selectedSpec.icon] || '⚡'}</span>
+                  <span style={{ display: 'inline-flex', color: 'var(--brand)' }}><StepIcon name={selectedSpec.icon} size={20} /></span>
                   <div>
                     <h3 style={{ fontSize: '0.98rem', fontWeight: 800, margin: 0 }}>{selectedSpec.label}</h3>
                     <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '3px 0 0' }}>
@@ -1403,13 +1410,13 @@ export const WorkflowsTab: React.FC = () => {
                   >
                     {cat.google_service_account ? (
                       <>
-                        📤 Share your sheet (Editor) with:
+                        Share your sheet (Editor) with:
                         <div style={{ fontFamily: 'var(--font-mono)', wordBreak: 'break-all', marginTop: '4px' }}>
                           {cat.google_service_account}
                         </div>
                       </>
                     ) : (
-                      "⚠️ Google Sheets isn't set up on this QwickCall server yet."
+                      "Google Sheets isn't set up on this QwickCall server yet."
                     )}
                   </div>
                 )}
@@ -1425,7 +1432,7 @@ export const WorkflowsTab: React.FC = () => {
                       marginBottom: '12px',
                     }}
                   >
-                    📞 Calls follow your calling hours, retries, and wallet balance from{' '}
+                    Calls follow your calling hours, retries, and wallet balance from{' '}
                     <button
                       type="button"
                       onClick={() => setActiveView('integrations')}
@@ -1525,7 +1532,7 @@ export const WorkflowsTab: React.FC = () => {
                       )}
                       {f.type === 'secret' && val === cat.secret_mask && (
                         <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                          🔒 Saved securely. Type a new value to replace it.
+                          Saved securely. Type a new value to replace it.
                         </div>
                       )}
                       {f.help && (
@@ -1540,7 +1547,7 @@ export const WorkflowsTab: React.FC = () => {
                   selectedNode.type !== 'call.ai_call' && (
                     <details style={{ margin: '6px 0 14px' }}>
                       <summary style={{ cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                        ➕ Insert a variable
+                        Insert a variable
                       </summary>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '8px' }}>
                         {cat.variables.map((v) => (
@@ -1565,7 +1572,7 @@ export const WorkflowsTab: React.FC = () => {
                   style={{ color: 'var(--rose)', borderColor: 'rgba(158, 55, 48, 0.35)', width: '100%' }}
                   onClick={() => deleteNode(selectedNode.id)}
                 >
-                  🗑️ Delete step
+                  Delete step
                 </button>
               </div>
             )}
@@ -1585,7 +1592,7 @@ export const WorkflowsTab: React.FC = () => {
                   const s = spec(n.type);
                   return (
                     <span key={n.id} className="badge badge-indigo" style={{ fontSize: '0.72rem' }}>
-                      {EMOJI[s?.icon || ''] || '⚡'} {n.label || s?.label}
+                      <span style={{ display: 'inline-flex', verticalAlign: '-3px', marginRight: 6, color: 'var(--brand)' }}><StepIcon name={s?.icon} size={14} /></span>{n.label || s?.label}
                     </span>
                   );
                 })}
@@ -1664,7 +1671,7 @@ export const WorkflowsTab: React.FC = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
                   <div>
                     <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>
-                      👤 {selectedRun.context?.lead?.name || selectedRun.context?.lead?.phone || 'Lead'}
+                      {selectedRun.context?.lead?.name || selectedRun.context?.lead?.phone || 'Lead'}
                     </h3>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                       {selectedRun.context?.lead?.phone || ''} {selectedRun.context?.lead?.email || ''}
@@ -1688,7 +1695,7 @@ export const WorkflowsTab: React.FC = () => {
                           await openRun(selectedRun.run_id);
                         }}
                       >
-                        ⏹️ Stop
+                        Stop
                       </button>
                     )}
                   </div>
@@ -1705,7 +1712,7 @@ export const WorkflowsTab: React.FC = () => {
                       marginBottom: '12px',
                     }}
                   >
-                    <b>📞 Call:</b> {selectedRun.context.call.status} · {selectedRun.context.call.temperature || ''}
+                    <b>Call:</b> {selectedRun.context.call.status} · {selectedRun.context.call.temperature || ''}
                     <br />
                     {selectedRun.context.call.summary}
                   </div>

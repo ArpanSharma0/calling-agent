@@ -48,7 +48,7 @@ export const CallsTab: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>📞</span> Calls & Turn-by-Turn Audio Transcripts ({calls.length})
+            Calls & Turn-by-Turn Audio Transcripts ({calls.length})
           </h2>
           <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
             Real-time audio logs, caller sentiment, billable talktime duration, and sub-second reasoning turns from backend.
@@ -63,7 +63,7 @@ export const CallsTab: React.FC = () => {
             showToast(`Loaded ${data.length} calls from database.`, 'info');
           }}
         >
-          Refresh Logs 🔄
+          Refresh Logs
         </button>
       </div>
 
@@ -77,7 +77,7 @@ export const CallsTab: React.FC = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '640px', overflowY: 'auto' }}>
               {calls.length === 0 ? (
                 <div className="empty-state-box" style={{ padding: '36px 16px', margin: 0 }}>
-                  <div className="empty-state-icon">📞</div>
+                  <div className="empty-state-icon"></div>
                   <div className="empty-state-title">No Calls Recorded Yet</div>
                   <div className="empty-state-desc">
                     When callers connect to your virtual DID or you place outbound calls, transcripts and telemetry will appear here in real time.
@@ -87,7 +87,7 @@ export const CallsTab: React.FC = () => {
                     className="btn btn-espresso btn-sm"
                     onClick={() => setIsTestCallModalOpen(true)}
                   >
-                    Place Test Phone Call 🚀
+                    Place Test Phone Call
                   </button>
                 </div>
               ) : (
@@ -123,7 +123,7 @@ export const CallsTab: React.FC = () => {
 
                       <div style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem' }}>
                         <span style={{ color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
-                          ⏱ {Math.floor(c.duration_seconds / 60)}m {c.duration_seconds % 60}s
+                          {Math.floor(c.duration_seconds / 60)}m {c.duration_seconds % 60}s
                         </span>
                         <strong style={{ color: 'var(--emerald)', fontFamily: 'var(--font-mono)' }}>
                           ₹{c.cost_inr.toFixed(2)}
@@ -141,7 +141,7 @@ export const CallsTab: React.FC = () => {
         {!selectedCall && calls.length === 0 && (
           <div style={{ gridColumn: 'span 7' }}>
             <div className="card empty-state-box" style={{ height: '640px', justifyContent: 'center' }}>
-              <div className="empty-state-icon">🎙️</div>
+              <div className="empty-state-icon"></div>
               <div className="empty-state-title">Turn-by-Turn Audio & Transcript Inspector</div>
               <div className="empty-state-desc">
                 Select any recorded call from the ledger to inspect sub-second STT/TTS latency diagnostics, sentiment analysis, and full dialogue turn history.
@@ -154,10 +154,10 @@ export const CallsTab: React.FC = () => {
           <div style={{ gridColumn: 'span 7' }}>
             <div className="card" style={{ height: '680px', display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}>
               {/* Header */}
-              <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', background: '#FAF8F5', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', background: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '1.1rem' }}>📜</span>
+                    <span style={{ fontSize: '1.1rem' }}></span>
                     <strong style={{ fontSize: '1rem', fontFamily: 'var(--font-mono)' }}>{selectedCall.caller_number}</strong>
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>({selectedCall.call_id})</span>
                   </div>
@@ -172,7 +172,7 @@ export const CallsTab: React.FC = () => {
                   onClick={handleDownloadTranscript}
                   style={{ fontSize: '0.78rem', padding: '5px 12px' }}
                 >
-                  📥 Export Text
+                  Export Text
                 </button>
               </div>
 
@@ -188,7 +188,7 @@ export const CallsTab: React.FC = () => {
               <div style={{ flex: 1, padding: '20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', background: 'var(--bg-primary)' }}>
                 {isLoadingTranscript ? (
                   <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                    Loading real transcript turns from database... ⏳
+                    Loading real transcript turns from database...
                   </div>
                 ) : transcriptTurns.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
@@ -221,8 +221,8 @@ export const CallsTab: React.FC = () => {
                             borderRadius: isCaller ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
                             fontSize: '0.84rem',
                             lineHeight: '1.45',
-                            background: isCaller ? '#2B2118' : '#FFFFFF',
-                            color: isCaller ? '#FAF8F5' : 'var(--text-primary)',
+                            background: isCaller ? 'var(--accent)' : '#FFFFFF',
+                            color: isCaller ? '#FFFFFF' : 'var(--text-primary)',
                             border: isCaller ? 'none' : '1px solid var(--border)',
                             boxShadow: 'var(--shadow-sm)',
                           }}

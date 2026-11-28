@@ -9,9 +9,16 @@ interface TranscriptTurn {
   latency_ms?: number;
 }
 
-const VAD_THRESHOLD = 0.012; // RMS threshold for speech detection (works for quiet/laptop mics)
-const SILENCE_MS = 1100;     // Stop recording after 1.1s of silence
-const MIN_RECORD_MS = 350;   // Ignore tiny clicks/pops
+// Voice activity detection that adapts to the room. It keeps measuring the background level (the noise floor) and
+// only treats sound well above it as the caller, so steady noise, distant chatter and fans don't keep the mic open.
+const VAD_TICK_MS = 30;
+const VAD_MIN_ON = 0.008;    // never treat anything quieter than this as speech, even in a silent room
+const VAD_ON_RATIO = 4;      // speech starts at about 12 dB above the noise floor (a close voice, not the room)
+const VAD_OFF_RATIO = 1.8;   // and counts as stopped once it falls back to about 5 dB above it
+const SILENCE_MS = 700;      // end of the caller's turn after 0.7s back at background level
+const MIN_VOICED_MS = 350;   // a turn needs at least this much real speech (drops coughs, door bangs, stray chatter)
+const END_PEAK_RATIO = 0.3;  // or counts as stopped once it falls well below the caller's own peak in this turn
+const MAX_TURN_MS = 15000;   // never hold the mic open longer than this, whatever the room is doing
 
 export const LiveCallLab: React.FC = () => {
   const { currentTenant, showToast } = useApp();
@@ -47,12 +54,26 @@ export const LiveCallLab: React.FC = () => {
   const recordStartRef = useRef<number>(0);
   const lastSpeechRef = useRef<number>(0);
   const isRecordingRef = useRef(false);
+  const recordStreamRef = useRef<MediaStream | null>(null); // band-passed mic audio, sent to speech-to-text
+  const voiceIdRef = useRef<string>('default');              // the agent's configured voice for this test call
+  const voicedMsRef = useRef(0);
+  // Agent voice: sentences are queued as they stream in, each starts downloading at once, and they play in order
+  const speechRef = useRef<{ gen: number; items: HTMLAudioElement[]; closed: boolean }>({ gen: 0, items: [], closed: true });
 
   useEffect(() => { isInCallRef.current = isInCall; }, [isInCall]);
   useEffect(() => { isMutedRef.current = isMuted; }, [isMuted]);
   useEffect(() => { isSpeakingRef.current = isSpeaking; }, [isSpeaking]);
   useEffect(() => { isProcessingRef.current = isProcessing; }, [isProcessing]);
   useEffect(() => { sessionIdRef.current = labSessionId; }, [labSessionId]);
+  // Leaving the Test Lab (or closing the tab) mid-call still closes the call
+  useEffect(() => {
+    const close = () => {
+      if (isInCallRef.current && sessionIdRef.current) apiClient.endSimulatorSession(sessionIdRef.current);
+      sessionIdRef.current = null;
+    };
+    window.addEventListener('pagehide', close);
+    return () => { window.removeEventListener('pagehide', close); close(); };
+  }, []);
   useEffect(() => { tenantIdRef.current = currentTenant.tenant_id; }, [currentTenant.tenant_id]);
 
   useEffect(() => {
@@ -109,8 +130,8 @@ export const LiveCallLab: React.FC = () => {
           isInCall && (isSpeaking || !isMuted)
             ? i % 3 === 0
               ? '#2A5C40'
-              : '#8C5E3C'
-            : '#D8D2C6';
+              : 'var(--brand)'
+            : 'var(--border)';
         ctx.fillRect(x, y, 3, barHeight);
       }
 
@@ -121,6 +142,66 @@ export const LiveCallLab: React.FC = () => {
     render();
     return () => cancelAnimationFrame(animId);
   }, [isInCall, isMuted, isSpeaking]);
+
+  /** Stop any agent speech now (also drops sentences still downloading). */
+  const stopSpeech = () => {
+    const sp = speechRef.current;
+    sp.gen += 1;
+    sp.closed = true;
+    [...sp.items, activeAudioRef.current].forEach((a) => {
+      if (!a) return;
+      a.onended = null; a.onerror = null;
+      try { a.pause(); a.removeAttribute('src'); a.load(); } catch { /* ignore */ }
+    });
+    sp.items = [];
+    activeAudioRef.current = null;
+    setIsSpeaking(false);
+    isSpeakingRef.current = false;
+  };
+  const playNextSpeech = (gen: number) => {
+    const sp = speechRef.current;
+    if (gen !== sp.gen) return;
+    const a = sp.items.shift();
+    if (!a) {
+      activeAudioRef.current = null;
+      if (sp.closed) { setIsSpeaking(false); isSpeakingRef.current = false; }
+      return; // more sentences are still on the way
+    }
+    activeAudioRef.current = a;
+    a.onended = () => playNextSpeech(gen);
+    a.onerror = () => playNextSpeech(gen);
+    a.play().catch(() => playNextSpeech(gen));
+  };
+  /** Start a new agent reply; returns its id for queueSpeech/endSpeech. The mic stays paused while it plays. */
+  const beginSpeech = () => {
+    stopSpeech();
+    const sp = speechRef.current;
+    sp.closed = false;
+    setIsSpeaking(true);
+    isSpeakingRef.current = true;
+    return sp.gen;
+  };
+  // Spoken in the voice configured on the agent, exactly as on a phone call
+  const queueSpeech = (gen: number, text: string) => {
+    const sp = speechRef.current;
+    if (gen !== sp.gen || !text.trim()) return;
+    const a = new Audio(apiClient.labVoiceUrl(text, voiceIdRef.current));
+    a.preload = 'auto';
+    sp.items.push(a);
+    if (!activeAudioRef.current) playNextSpeech(gen);
+  };
+  const endSpeech = (gen: number) => {
+    const sp = speechRef.current;
+    if (gen !== sp.gen) return;
+    sp.closed = true;
+    if (!activeAudioRef.current && !sp.items.length) playNextSpeech(gen);
+  };
+  const speakAgentReply = (text: string) => {
+    if (!text) return;
+    const gen = beginSpeech();
+    (text.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) || [text]).forEach((x) => queueSpeech(gen, x.trim()));
+    endSpeech(gen);
+  };
 
   const stopAllAudio = useCallback(() => {
     if (vadTimerRef.current) {
@@ -140,23 +221,14 @@ export const LiveCallLab: React.FC = () => {
     setIsRecordingVoice(false);
     setMicLevelPct(0);
 
-    try {
-      window.speechSynthesis?.cancel();
-    } catch {
-      // ignore
-    }
-    if (activeAudioRef.current) {
-      try {
-        activeAudioRef.current.pause();
-        activeAudioRef.current.src = '';
-      } catch {
-        // ignore
-      }
-      activeAudioRef.current = null;
-    }
+    stopSpeech();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
+    }
+    if (recordStreamRef.current) {
+      recordStreamRef.current.getTracks().forEach((t) => t.stop());
+      recordStreamRef.current = null;
     }
     if (audioCtxRef.current) {
       audioCtxRef.current.close().catch(() => {});
@@ -171,77 +243,15 @@ export const LiveCallLab: React.FC = () => {
     };
   }, [stopAllAudio]);
 
-  const speakAgentReply = useCallback(async (text: string) => {
-    if (!text) return;
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      // ignore
-    }
-    if (activeAudioRef.current) {
-      try {
-        activeAudioRef.current.pause();
-      } catch {
-        // ignore
-      }
-      activeAudioRef.current = null;
-    }
-
-    setIsSpeaking(true);
-    isSpeakingRef.current = true;
-
-    let finished = false;
-    let safetyTimer: number | null = null;
-    const done = () => {
-      if (finished) return;
-      finished = true;
-      if (safetyTimer) window.clearTimeout(safetyTimer);
-      setIsSpeaking(false);
-      isSpeakingRef.current = false;
-    };
-    // Safety net in case browser audio.onended or speechSynthesis.onend never fires
-    safetyTimer = window.setTimeout(done, Math.max(4000, text.length * 85));
-
-    try {
-      const audioUrl = await apiClient.previewAgentVoice(text.slice(0, 300));
-      if (audioUrl && isInCallRef.current) {
-        const audio = new Audio(audioUrl);
-        activeAudioRef.current = audio;
-        audio.onended = () => {
-          URL.revokeObjectURL(audioUrl);
-          activeAudioRef.current = null;
-          done();
-        };
-        audio.onerror = () => {
-          URL.revokeObjectURL(audioUrl);
-          activeAudioRef.current = null;
-          done();
-        };
-        await audio.play();
-        return;
-      }
-    } catch {
-      // fallback to browser speechSynthesis
-    }
-
-    try {
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-IN';
-      u.rate = 1.02;
-      u.onend = done;
-      u.onerror = done;
-      window.speechSynthesis.speak(u);
-    } catch {
-      done();
-    }
-  }, []);
-
   const sendAudioBlob = useCallback(
     async (blob: Blob) => {
       if (!sessionIdRef.current || !isInCallRef.current) return;
       setIsProcessing(true);
       isProcessingRef.current = true;
       const t0 = performance.now();
+      let gen = -1;
+      let reply = '';
+      let heard = '';
       try {
         const form = new FormData();
         form.append('session_id', sessionIdRef.current);
@@ -250,42 +260,75 @@ export const LiveCallLab: React.FC = () => {
         form.append('file', blob, `voice.${ext}`);
 
         const token = getSession()?.token || '';
-        const res = await fetch('/api/sim/audio_turn', {
+        const res = await fetch('/api/sim/audio_turn/stream', {
           method: 'POST',
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           body: form,
         });
-        const data = await res.json();
-        const latency = Math.round(performance.now() - t0);
-        if (!res.ok) {
+        if (!res.ok || !res.body) {
+          const data = await res.json().catch(() => ({}));
           showToast(data?.detail || 'Voice transcription failed.', 'error');
           return;
         }
-        const heard = (data.user_speech || '').trim();
-        if (!heard || heard === "I didn't say anything") {
-          return;
+        // Read the streamed turn: speak each sentence the moment it arrives instead of waiting for the whole reply
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        let latency: number | null = null;
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (value) buf += dec.decode(value, { stream: true });
+          let nl: number;
+          while ((nl = buf.indexOf('\n')) !== -1) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line) continue;
+            const ev = JSON.parse(line) as { heard?: string; filler?: string; s?: string; done?: boolean; error?: string };
+            if (ev.error) { showToast(ev.error, 'error'); break; }
+            if (ev.heard !== undefined) {
+              heard = ev.heard.trim();
+              if (heard) setTurns((prev) => [...prev, { sender: 'user', text: heard, time: new Date().toLocaleTimeString() }]);
+            }
+            // The filler ("Understood.", "Let me check.") plays at once from the server's cache while the answer is written
+            if (ev.filler && isInCallRef.current && gen < 0) {
+              gen = beginSpeech();
+              queueSpeech(gen, ev.filler);
+              setIsProcessing(false);
+              isProcessingRef.current = false;
+            }
+            if (ev.s && isInCallRef.current) {
+              if (latency === null) {
+                latency = Math.round(performance.now() - t0);
+                setLastLatency(latency);
+              }
+              if (gen < 0) {
+                gen = beginSpeech();
+                setIsProcessing(false);
+                isProcessingRef.current = false;
+              }
+              reply = reply ? `${reply} ${ev.s}` : ev.s;
+              queueSpeech(gen, ev.s);
+            }
+          }
+          if (done) break;
         }
-        setLastLatency(latency);
-        setTurns((prev) => [
-          ...prev,
-          { sender: 'user', text: heard, time: new Date().toLocaleTimeString() },
-          { sender: 'agent', text: data.reply || '', time: new Date().toLocaleTimeString(), latency_ms: latency },
-        ]);
-        if (data.reply) {
-          await speakAgentReply(data.reply);
+        if (reply) {
+          setTurns((prev) => [...prev, { sender: 'agent', text: reply, time: new Date().toLocaleTimeString(), latency_ms: latency ?? undefined }]);
         }
       } catch (err: any) {
         showToast(err?.message || 'Error sending voice audio.', 'error');
       } finally {
+        if (gen >= 0) endSpeech(gen);
         setIsProcessing(false);
         isProcessingRef.current = false;
       }
     },
-    [showToast, speakAgentReply]
+    [showToast]
   );
 
   const startRecording = useCallback(() => {
-    if (!streamRef.current || isRecordingRef.current) return;
+    const src = recordStreamRef.current || streamRef.current;
+    if (!src || isRecordingRef.current) return;
     try {
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
@@ -293,25 +336,26 @@ export const LiveCallLab: React.FC = () => {
         ? 'audio/webm'
         : '';
       const mr = mimeType
-        ? new MediaRecorder(streamRef.current, { mimeType })
-        : new MediaRecorder(streamRef.current);
+        ? new MediaRecorder(src, { mimeType })
+        : new MediaRecorder(src);
       chunksRef.current = [];
       mr.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
       };
       mr.onstop = () => {
-        const dur = Date.now() - recordStartRef.current;
+        const voiced = voicedMsRef.current;
         isRecordingRef.current = false;
         setIsRecordingVoice(false);
         const blob = new Blob(chunksRef.current, { type: mr.mimeType || 'audio/webm' });
         chunksRef.current = [];
-        if (dur >= MIN_RECORD_MS && blob.size > 1000 && isInCallRef.current && !isMutedRef.current) {
+        if (voiced >= MIN_VOICED_MS && blob.size > 1000 && isInCallRef.current && !isMutedRef.current) {
           sendAudioBlob(blob);
         }
       };
       mediaRecorderRef.current = mr;
       recordStartRef.current = Date.now();
       lastSpeechRef.current = Date.now();
+      voicedMsRef.current = 0;
       isRecordingRef.current = true;
       setIsRecordingVoice(true);
       mr.start(200);
@@ -332,7 +376,11 @@ export const LiveCallLab: React.FC = () => {
 
   const startVadLoop = useCallback(() => {
     if (vadTimerRef.current) window.clearInterval(vadTimerRef.current);
-    const timeData = new Float32Array(256);
+    const timeData = new Float32Array(analyserRef.current?.fftSize || 1024);
+    let floor = 0;              // running estimate of the background level
+    let calibratedMs = 0;       // the first half second only learns the room
+    let uiTick = 0;
+    let peak = 0;               // the caller's voice level in the current turn
 
     vadTimerRef.current = window.setInterval(() => {
       if (!isInCallRef.current || isMutedRef.current || !analyserRef.current) {
@@ -343,11 +391,21 @@ export const LiveCallLab: React.FC = () => {
 
       analyserRef.current.getFloatTimeDomainData(timeData);
       let sum = 0;
-      for (let i = 0; i < timeData.length; i++) {
-        sum += timeData[i] * timeData[i];
-      }
+      for (let i = 0; i < timeData.length; i++) sum += timeData[i] * timeData[i];
       const rms = Math.sqrt(sum / timeData.length);
-      setMicLevelPct(Math.min(100, Math.round(rms * 500)));
+      if ((uiTick = (uiTick + 1) % 2) === 0) setMicLevelPct(Math.min(100, Math.round(rms * 500)));
+
+      // Learn the background: drop quickly to quieter levels, rise only slowly (so the caller's own voice
+      // never becomes the "background"). While recording, only near-floor frames may nudge it.
+      if (calibratedMs < 500) {
+        floor = calibratedMs === 0 ? rms : floor * 0.8 + rms * 0.2;
+        calibratedMs += VAD_TICK_MS;
+        return;
+      }
+      if (rms < floor) floor = floor * 0.85 + rms * 0.15;
+      else if (!isRecordingRef.current || rms < floor * VAD_OFF_RATIO) floor = floor * 0.997 + rms * 0.003;
+      const onLevel = Math.max(VAD_MIN_ON, floor * VAD_ON_RATIO);
+      const offLevel = Math.max(VAD_MIN_ON * 0.75, floor * VAD_OFF_RATIO);
 
       if (isSpeakingRef.current || isProcessingRef.current) {
         if (isRecordingRef.current) stopRecording();
@@ -355,28 +413,54 @@ export const LiveCallLab: React.FC = () => {
       }
 
       const now = Date.now();
-      if (rms >= VAD_THRESHOLD) {
-        lastSpeechRef.current = now;
-        if (!isRecordingRef.current) {
+      if (!isRecordingRef.current) {
+        if (rms >= onLevel) {
           startRecording();
+          voicedMsRef.current = VAD_TICK_MS;
+          peak = rms;
         }
-      } else if (isRecordingRef.current && now - lastSpeechRef.current >= SILENCE_MS) {
+        return;
+      }
+      // Decaying peak of the caller's voice: if the room gets louder mid-sentence, the turn still ends when they stop
+      peak = Math.max(rms, peak * 0.995);
+      if (rms >= Math.max(offLevel, peak * END_PEAK_RATIO)) {
+        lastSpeechRef.current = now;
+        if (rms >= onLevel) voicedMsRef.current += VAD_TICK_MS;
+      }
+      if (now - lastSpeechRef.current >= SILENCE_MS || now - recordStartRef.current >= MAX_TURN_MS) {
         stopRecording();
       }
-    }, 60);
+    }, VAD_TICK_MS);
   }, [startRecording, stopRecording]);
 
   const handleStartCall = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // The browser's own noise suppression and echo cancellation; auto-gain off, because it turns the background
+      // up whenever the caller pauses, which makes the end of a sentence hard to hear
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 },
+      });
       streamRef.current = stream;
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       const ctx = new AudioCtx();
       if (ctx.state === 'suspended') await ctx.resume();
       const source = ctx.createMediaStreamSource(stream);
+      // Keep only the speech band: cuts fan and traffic rumble below 150 Hz and hiss above 3.8 kHz,
+      // for both the voice detector and the audio sent to speech-to-text
+      const highpass = ctx.createBiquadFilter();
+      highpass.type = 'highpass';
+      highpass.frequency.value = 150;
+      const lowpass = ctx.createBiquadFilter();
+      lowpass.type = 'lowpass';
+      lowpass.frequency.value = 3800;
+      source.connect(highpass);
+      highpass.connect(lowpass);
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
+      analyser.fftSize = 1024;
+      lowpass.connect(analyser);
+      const dest = ctx.createMediaStreamDestination();
+      lowpass.connect(dest);
+      recordStreamRef.current = dest.stream;
       audioCtxRef.current = ctx;
       analyserRef.current = analyser;
     } catch {
@@ -389,6 +473,7 @@ export const LiveCallLab: React.FC = () => {
       showToast('Could not start a call session. Please try again.', 'error');
       return;
     }
+    voiceIdRef.current = started.voice_id || 'default';
     setLabSessionId(started.session_id);
     sessionIdRef.current = started.session_id;
     setIsInCall(true);
@@ -419,6 +504,8 @@ export const LiveCallLab: React.FC = () => {
   };
 
   const handleEndCall = () => {
+    if (sessionIdRef.current) apiClient.endSimulatorSession(sessionIdRef.current);
+    sessionIdRef.current = null;
     isInCallRef.current = false;
     setIsInCall(false);
     setIsSpeaking(false);
@@ -450,7 +537,7 @@ export const LiveCallLab: React.FC = () => {
       ...prev,
       { sender: 'agent', text: res.reply, time: new Date().toLocaleTimeString(), latency_ms: res.latency_ms },
     ]);
-    await speakAgentReply(res.reply);
+    speakAgentReply(res.reply);
   };
 
   return (
@@ -458,7 +545,7 @@ export const LiveCallLab: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>📞</span> In-Browser Live Call Testing Lab & Audio Oscilloscope
+            In-Browser Live Call Testing Lab & Audio Oscilloscope
           </h2>
           <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
             Real-time browser microphone call using Deepgram STT + Groq LLM + Neural TTS.
@@ -476,7 +563,7 @@ export const LiveCallLab: React.FC = () => {
                 width: '72px',
                 height: '72px',
                 borderRadius: '50%',
-                background: isInCall ? 'var(--emerald-bg)' : '#FAF8F5',
+                background: isInCall ? 'var(--emerald-bg)' : '#FFFFFF',
                 border: isInCall ? '2px solid var(--emerald)' : '1px solid var(--border)',
                 margin: '0 auto 14px auto',
                 display: 'flex',
@@ -486,7 +573,7 @@ export const LiveCallLab: React.FC = () => {
                 color: isInCall ? 'var(--emerald)' : 'var(--text-muted)',
               }}
             >
-              📞
+             
             </div>
 
             <h3 style={{ margin: '0 0 4px 0' }}>
@@ -498,18 +585,18 @@ export const LiveCallLab: React.FC = () => {
                 : isMuted
                 ? 'Microphone muted'
                 : isRecordingVoice
-                ? '🎙️ Hearing your voice… (pause 1s to send)'
+                ? 'Hearing your voice… (pause 1s to send)'
                 : isProcessing
-                ? '⏳ Transcribing & thinking…'
+                ? 'Transcribing & thinking…'
                 : isSpeaking
-                ? '🔊 Agent speaking…'
-                : '👂 Listening — speak into your microphone'}
+                ? 'Agent speaking…'
+                : 'Listening — speak into your microphone'}
             </p>
 
             {/* Waveform */}
-            <div style={{ margin: '20px 0 10px', padding: '10px', background: '#FAF8F5', borderRadius: '12px', border: '1px solid var(--border)' }}>
+            <div style={{ margin: '20px 0 10px', padding: '10px', background: '#FFFFFF', borderRadius: '12px', border: '1px solid var(--border)' }}>
               <canvas ref={canvasRef} style={{ width: '100%', height: '70px', display: 'block' }}></canvas>
-              <div style={{ height: '5px', background: '#E5DFD5', borderRadius: '99px', marginTop: '8px', overflow: 'hidden' }}>
+              <div style={{ height: '5px', background: 'var(--border)', borderRadius: '99px', marginTop: '8px', overflow: 'hidden' }}>
                 <div
                   style={{
                     height: '100%',
@@ -531,13 +618,13 @@ export const LiveCallLab: React.FC = () => {
                 onClick={() => (isRecordingVoice ? stopRecording() : startRecording())}
                 style={{ marginBottom: '12px', width: '100%' }}
               >
-                {isRecordingVoice ? 'Send Voice Now ⏫' : '🎙️ Record Voice Manually'}
+                {isRecordingVoice ? 'Send Voice Now' : 'Record Voice Manually'}
               </button>
             )}
 
             {/* Metrics */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '20px' }}>
-              <div style={{ padding: '10px', background: '#FAF8F5', borderRadius: '10px', border: '1px solid var(--border)' }}>
+              <div style={{ padding: '10px', background: '#FFFFFF', borderRadius: '10px', border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
                   Airtime Duration
                 </div>
@@ -546,7 +633,7 @@ export const LiveCallLab: React.FC = () => {
                 </div>
               </div>
 
-              <div style={{ padding: '10px', background: '#FAF8F5', borderRadius: '10px', border: '1px solid var(--border)' }}>
+              <div style={{ padding: '10px', background: '#FFFFFF', borderRadius: '10px', border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
                   Pipeline Latency
                 </div>
@@ -564,7 +651,7 @@ export const LiveCallLab: React.FC = () => {
                 onClick={handleStartCall}
                 style={{ width: '100%', padding: '12px', fontSize: '0.92rem', fontWeight: 700, background: 'var(--emerald)', color: '#FFFFFF' }}
               >
-                ⚡ Connect In-Browser Live Call
+                Connect In-Browser Live Call
               </button>
             ) : (
               <div style={{ display: 'flex', gap: '8px' }}>
@@ -574,7 +661,7 @@ export const LiveCallLab: React.FC = () => {
                   onClick={handleToggleMute}
                   style={{ flex: 1 }}
                 >
-                  {isMuted ? 'Unmute 🎙️' : 'Mute 🔇'}
+                  {isMuted ? 'Unmute' : 'Mute'}
                 </button>
                 <button
                   type="button"
@@ -582,7 +669,7 @@ export const LiveCallLab: React.FC = () => {
                   onClick={handleEndCall}
                   style={{ flex: 1, background: 'var(--rose)', color: '#FFFFFF', border: 'none' }}
                 >
-                  Hang Up 🔴
+                  Hang Up
                 </button>
               </div>
             )}
@@ -592,7 +679,7 @@ export const LiveCallLab: React.FC = () => {
         {/* Live Transcript Stream */}
         <div style={{ gridColumn: 'span 7' }}>
           <div className="card" style={{ height: '560px', display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}>
-            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', background: '#FAF8F5', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', background: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
                 Live Bidirectional Dialogue Transcript
               </div>
@@ -602,7 +689,7 @@ export const LiveCallLab: React.FC = () => {
             <div style={{ flex: 1, padding: '20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', background: 'var(--bg-primary)' }}>
               {turns.length === 0 ? (
                 <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  <div style={{ fontSize: '2.5rem', marginBottom: '8px' }}>⚡</div>
+                  <div style={{ fontSize: '2.5rem', marginBottom: '8px' }}></div>
                   <p>Click &ldquo;Connect In-Browser Live Call&rdquo; and speak into your microphone.</p>
                 </div>
               ) : (
@@ -632,8 +719,8 @@ export const LiveCallLab: React.FC = () => {
                           borderRadius: isUser ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
                           fontSize: '0.84rem',
                           lineHeight: '1.45',
-                          background: isUser ? '#2B2118' : '#FFFFFF',
-                          color: isUser ? '#FAF8F5' : 'var(--text-primary)',
+                          background: isUser ? 'var(--accent)' : '#FFFFFF',
+                          color: isUser ? '#FFFFFF' : 'var(--text-primary)',
                           border: isUser ? 'none' : '1px solid var(--border)',
                           boxShadow: 'var(--shadow-sm)',
                         }}
@@ -667,7 +754,7 @@ export const LiveCallLab: React.FC = () => {
                 disabled={!isInCall || !inputText.trim() || isProcessing}
                 className="btn btn-primary"
               >
-                Send 💬
+                Send
               </button>
             </form>
           </div>

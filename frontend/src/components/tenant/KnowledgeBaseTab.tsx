@@ -62,10 +62,10 @@ export const KnowledgeBaseTab: React.FC = () => {
     const res = await apiClient.testSmtpConnection(currentTenant.tenant_id, dest);
     setIsTestingSmtp(false);
     if (res.success) {
-      setTestResult({ success: true, message: `✅ Test email successfully delivered to ${dest}! Check your Inbox or Promotions/Spam folder.` });
-      showToast(`✅ Test email delivered to ${dest}!`, 'success');
+      setTestResult({ success: true, message: `Test email successfully delivered to ${dest}! Check your Inbox or Promotions/Spam folder.` });
+      showToast(`Test email delivered to ${dest}!`, 'success');
     } else {
-      setTestResult({ success: false, message: `❌ Dispatch failed: ${res.message}` });
+      setTestResult({ success: false, message: `Dispatch failed: ${res.message}` });
       showToast(`SMTP Test failed: ${res.message}`, 'error');
     }
   };
@@ -142,7 +142,7 @@ export const KnowledgeBaseTab: React.FC = () => {
     });
     setIsSavingMessaging(false);
     if (res.success) {
-      showToast('✅ Brochure & Email settings updated! Callers will now receive this brochure & sender branding.', 'success');
+      showToast('Brochure & Email settings updated! Callers will now receive this brochure & sender branding.', 'success');
     } else {
       showToast(res.message || 'Failed to save settings', 'error');
     }
@@ -158,7 +158,7 @@ export const KnowledgeBaseTab: React.FC = () => {
     const res = await apiClient.uploadBrochurePdf(file, currentTenant.tenant_id, brochureTitle.trim() || undefined);
     setIsUploadingBrochure(false);
     if (res.success) {
-      showToast('✅ Official PDF brochure uploaded and bound to your workspace!', 'success');
+      showToast('Official PDF brochure uploaded and bound to your workspace!', 'success');
       if (res.brochure_url) {
         setBrochureUrl(res.brochure_url);
       }
@@ -172,43 +172,39 @@ export const KnowledgeBaseTab: React.FC = () => {
   }, [currentTenant.tenant_id]);
 
   const handleFileUpload = async (file: File) => {
-    showToast(`Uploading and vectorizing ${file.name} into PostgreSQL & In-Memory RAM...`, 'info');
+    showToast(`Reading ${file.name}…`, 'info');
     const res = await apiClient.uploadKnowledgePdf(file, currentTenant.tenant_id);
     if (res.success) {
-      showToast(`Successfully indexed ${file.name}! Added chunks to RAG store.`, 'success');
+      showToast(`${file.name} added${res.chunks_count ? ` (${res.chunks_count} sections)` : ''}. Your agent can use it now.`, 'success');
       await loadKnowledge();
     } else {
-      showToast(res.message || 'PDF upload processed.', 'info');
-      await loadKnowledge();
+      showToast(res.message || `Couldn’t add ${file.name}.`, 'error');
     }
   };
 
   const handleTeamFileUpload = async (file: File) => {
-    showToast(`Uploading and parsing team escalation directory ${file.name}...`, 'info');
+    showToast(`Reading team directory ${file.name}…`, 'info');
     const res = await apiClient.uploadTeamPdf(file, currentTenant.tenant_id);
     if (res.success) {
-      showToast(res.message || `Successfully parsed team escalation rules from ${file.name}!`, 'success');
+      showToast(res.message || `Transfer routing updated from ${file.name}.`, 'success');
       await loadKnowledge();
     } else {
-      showToast(res.message || 'Team PDF upload processed.', 'info');
-      await loadKnowledge();
+      showToast(res.message || `Couldn’t read ${file.name}.`, 'error');
     }
   };
 
   const handleScrapeWebsite = async () => {
     if (!websiteUrl.trim()) return;
     setIsScraping(true);
-    showToast(`Crawling ${websiteUrl} and embedding content into ChromaDB RAM...`, 'info');
     const res = await apiClient.scrapeWebsite(websiteUrl.trim(), currentTenant.tenant_id);
     setIsScraping(false);
     if (res.success) {
-      showToast(`Website indexed! ${res.chunks_count || 12} new chunks added.`, 'success');
+      showToast(`Website imported${res.chunks_count ? ` (${res.chunks_count} sections)` : ''}.`, 'success');
       setWebsiteUrl('');
       await loadKnowledge();
     } else {
-      showToast(res.message || 'Website crawl completed.', 'info');
-      setWebsiteUrl('');
-      await loadKnowledge();
+      // Keep the URL in the box so it can be corrected
+      showToast(res.message || 'Couldn’t import that website.', 'error');
     }
   };
 
@@ -238,7 +234,7 @@ export const KnowledgeBaseTab: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>📚</span> Knowledge Base & In-Memory RAG Vectorizer ({chunks.length} Chunks)
+            Knowledge Base & In-Memory RAG Vectorizer ({chunks.length} Chunks)
           </h2>
           <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
             PostgreSQL vector knowledge base with in-memory RAM caching for sub-300ms live conversational answers.
@@ -251,17 +247,17 @@ export const KnowledgeBaseTab: React.FC = () => {
             className="btn btn-outline btn-sm"
             onClick={loadKnowledge}
           >
-            Refresh 🔄
+            Refresh
           </button>
         </div>
       </div>
 
       {/* OFFICIAL BROCHURE & EMAIL DISPATCH CONFIGURATION (OPTION B & A) */}
-      <div className="card" style={{ marginBottom: '24px', border: '1.5px solid var(--border-accent, #E2D9CF)', boxShadow: '0 4px 14px rgba(43,33,24,0.04)' }}>
+      <div className="card" style={{ marginBottom: '24px', border: '1.5px solid var(--border-accent, var(--border))', boxShadow: '0 4px 14px rgba(14, 15, 19, 0.04)' }}>
         <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '1.25rem' }}>📄</span>
+              <span style={{ fontSize: '1.25rem' }}></span>
               <h3 style={{ margin: 0 }}>Official Brochure & Omnichannel Email Dispatch</h3>
             </div>
             <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
@@ -275,7 +271,7 @@ export const KnowledgeBaseTab: React.FC = () => {
               onClick={() => setBrochureMode('external')}
               style={{ fontSize: '0.78rem', padding: '4px 10px' }}
             >
-              Option B: External URL Link 🌐
+              Option B: External URL Link
             </button>
             <button
               type="button"
@@ -283,14 +279,14 @@ export const KnowledgeBaseTab: React.FC = () => {
               onClick={() => setBrochureMode('upload')}
               style={{ fontSize: '0.78rem', padding: '4px 10px' }}
             >
-              Option A: Upload PDF 📤
+              Option A: Upload PDF
             </button>
           </div>
         </div>
 
         {brochureMode === 'upload' && (
-          <div style={{ padding: '20px', background: '#FAF8F5', borderRadius: '10px', border: '1px dashed var(--border)', textAlign: 'center', margin: '14px 0' }}>
-            <span style={{ fontSize: '2rem' }}>📑</span>
+          <div style={{ padding: '20px', background: '#FFFFFF', borderRadius: '10px', border: '1px dashed var(--border)', textAlign: 'center', margin: '14px 0' }}>
+            <span style={{ fontSize: '2rem' }}></span>
             <h4 style={{ margin: '8px 0 4px 0', color: 'var(--text-primary)' }}>Upload Official PDF Brochure</h4>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', maxWidth: '480px', margin: '0 auto 14px auto' }}>
               Upload your company catalog, course syllabus, or pricing guide. It will be securely stored and dispatched directly to callers.
@@ -407,12 +403,12 @@ export const KnowledgeBaseTab: React.FC = () => {
           </div>
 
           {/* Collapsible BYO-SMTP credentials */}
-          <div style={{ marginBottom: '16px', background: '#FAF8F5', borderRadius: '8px', padding: '14px', border: '1px solid var(--border)' }}>
+          <div style={{ marginBottom: '16px', background: '#FFFFFF', borderRadius: '8px', padding: '14px', border: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <strong style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>Tenant Dedicated SMTP Server (Sandbox Isolated)</strong>
-                  <span className="badge badge-emerald" style={{ fontSize: '0.65rem', padding: '2px 7px' }}>🔒 Strict Sandbox</span>
+                  <span className="badge badge-emerald" style={{ fontSize: '0.65rem', padding: '2px 7px' }}>Strict Sandbox</span>
                 </div>
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                   Every tenant provides their own SMTP credentials. Outbound brochure emails and call follow-ups are strictly dispatched using your credentials.
@@ -448,7 +444,7 @@ export const KnowledgeBaseTab: React.FC = () => {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
                       <label style={{ fontSize: '0.74rem', fontWeight: 650, color: 'var(--text-muted)' }}>SMTP Port</label>
                       <span className="badge badge-emerald" style={{ fontSize: '0.66rem', padding: '1px 6px', fontWeight: 700 }}>
-                        ⚡ {autoDetectedNote}
+                        {autoDetectedNote}
                       </span>
                     </div>
                     <input
@@ -503,7 +499,7 @@ export const KnowledgeBaseTab: React.FC = () => {
                 <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(0,0,0,0.06)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                     <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      🧪 Test SMTP Connection & Live Delivery
+                      Test SMTP Connection & Live Delivery
                     </div>
                     {smtpUser && (
                       <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
@@ -574,7 +570,7 @@ export const KnowledgeBaseTab: React.FC = () => {
               disabled={isSavingMessaging}
               style={{ padding: '8px 20px', fontWeight: 700 }}
             >
-              {isSavingMessaging ? 'Saving Settings...' : 'Save Brochure & Email Settings 💾'}
+              {isSavingMessaging ? 'Saving Settings...' : 'Save Brochure & Email Settings'}
             </button>
           </div>
         </form>
@@ -585,7 +581,7 @@ export const KnowledgeBaseTab: React.FC = () => {
         <div className="card" style={{ marginBottom: 0 }}>
           <div className="card-header">
             <div>
-              <h3 style={{ margin: 0 }}>📄 Slot 1: Business Knowledge & Curriculum (PDF)</h3>
+              <h3 style={{ margin: 0 }}>Slot 1: Business Knowledge & Curriculum (PDF)</h3>
               <p>Programs, admissions policies, syllabus, and course FAQs.</p>
             </div>
             <span className="badge badge-emerald">Active In Postgres</span>
@@ -594,12 +590,12 @@ export const KnowledgeBaseTab: React.FC = () => {
             style={{
               padding: '24px',
               borderRadius: '12px',
-              background: '#FAF8F5',
+              background: '#FFFFFF',
               border: '1.5px dashed var(--border)',
               textAlign: 'center',
             }}
           >
-            <div style={{ fontSize: '2rem', marginBottom: '8px' }}>📑</div>
+            <div style={{ fontSize: '2rem', marginBottom: '8px' }}></div>
             <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>{primaryDoc}</strong>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
               {chunks.length} Ingested Vector Chunks in Database
@@ -626,7 +622,7 @@ export const KnowledgeBaseTab: React.FC = () => {
         <div className="card" style={{ marginBottom: 0 }}>
           <div className="card-header">
             <div>
-              <h3 style={{ margin: 0 }}>👥 Slot 2: Team Directory & Escalation Rules (PDF)</h3>
+              <h3 style={{ margin: 0 }}>Slot 2: Team Directory & Escalation Rules (PDF)</h3>
               <p>Supervisor escalation rules, phone directory, and counselor assignments.</p>
             </div>
             <span className="badge badge-indigo">Escalation Ready</span>
@@ -635,12 +631,12 @@ export const KnowledgeBaseTab: React.FC = () => {
             style={{
               padding: '24px',
               borderRadius: '12px',
-              background: '#FAF8F5',
+              background: '#FFFFFF',
               border: '1.5px dashed var(--border)',
               textAlign: 'center',
             }}
           >
-            <div style={{ fontSize: '2rem', marginBottom: '8px' }}>👥</div>
+            <div style={{ fontSize: '2rem', marginBottom: '8px' }}></div>
             <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>team_directory_escalation.pdf</strong>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
               Auto-escalates to: {currentTenant.human_escalation_number || 'Not configured'}
@@ -669,7 +665,7 @@ export const KnowledgeBaseTab: React.FC = () => {
       <div className="card">
         <div className="card-header">
           <div>
-            <h3>🌐 Automated Website Crawler & Sitemap Ingestion</h3>
+            <h3>Automated Website Crawler & Sitemap Ingestion</h3>
             <p>One-click text crawler to sync knowledge directly from your public website or documentation.</p>
           </div>
         </div>
@@ -689,7 +685,7 @@ export const KnowledgeBaseTab: React.FC = () => {
             onClick={handleScrapeWebsite}
             disabled={isScraping}
           >
-            {isScraping ? 'Crawling Pages...' : 'Crawl & Index Website 🌐'}
+            {isScraping ? 'Crawling Pages...' : 'Crawl & Index Website'}
           </button>
         </div>
       </div>
@@ -698,14 +694,14 @@ export const KnowledgeBaseTab: React.FC = () => {
       <div className="card">
         <div className="card-header">
           <div>
-            <h3>🔍 Ingested Chunks Preview ({chunks.length})</h3>
+            <h3>Ingested Chunks Preview ({chunks.length})</h3>
             <p>Live vector chunks stored in PostgreSQL for RAG semantic search.</p>
           </div>
         </div>
 
         {isLoading ? (
           <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
-            Loading knowledge chunks from backend... ⏳
+            Loading knowledge chunks from backend...
           </div>
         ) : chunks.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
@@ -719,7 +715,7 @@ export const KnowledgeBaseTab: React.FC = () => {
                 style={{
                   padding: '14px',
                   borderRadius: '10px',
-                  background: '#FAF8F5',
+                  background: '#FFFFFF',
                   border: '1px solid var(--border)',
                   fontSize: '0.82rem',
                   lineHeight: '1.45',
@@ -744,7 +740,7 @@ export const KnowledgeBaseTab: React.FC = () => {
       <div className="card">
         <div className="card-header">
           <div>
-            <h3>🔍 Live Semantic Cache & RAG Inspector</h3>
+            <h3>Live Semantic Cache & RAG Inspector</h3>
             <p>Test real query retrieval against your knowledge base using Groq reasoning.</p>
           </div>
           <span className="badge badge-indigo">Sub-300ms Retrieval</span>
@@ -760,7 +756,7 @@ export const KnowledgeBaseTab: React.FC = () => {
             style={{ flex: 1 }}
           />
           <button type="submit" className="btn btn-primary" disabled={isSearching}>
-            {isSearching ? 'Querying...' : 'Query Knowledge 💬'}
+            {isSearching ? 'Querying...' : 'Query Knowledge'}
           </button>
         </form>
 
@@ -769,7 +765,7 @@ export const KnowledgeBaseTab: React.FC = () => {
             style={{
               padding: '16px',
               borderRadius: '12px',
-              background: '#FAF8F5',
+              background: '#FFFFFF',
               border: '1px solid var(--border)',
               marginBottom: '16px',
             }}

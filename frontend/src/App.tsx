@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, Building2, FileText, MessageCircle, PhoneOutgoing, X, FlaskConical } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
+import { CommandPalette } from './components/layout/CommandPalette';
 import { ToastContainer } from './components/common/ToastContainer';
+import { VoiceOrb } from './components/ui/VoiceOrb';
 import { apiClient } from './services/api';
 
-// Tenant Workspace Tabs
+// Tenant workspace
 import { OverviewTab } from './components/tenant/OverviewTab';
+import { HomeTab } from './components/tenant/HomeTab';
 import { AgentsTab } from './components/tenant/AgentsTab';
 import { CallsTab } from './components/tenant/CallsTab';
 import { LeadsTab } from './components/tenant/LeadsTab';
@@ -16,368 +20,296 @@ import { LiveCallLab } from './components/tenant/LiveCallLab';
 import { WorkflowsTab } from './components/tenant/WorkflowsTab';
 import { IntegrationsTab } from './components/tenant/IntegrationsTab';
 
-// Admin and Reseller Consoles
+// Admin and reseller consoles
 import { SuperAdminConsole } from './components/admin/SuperAdminConsole';
+import { AdminFeatures } from './components/admin/AdminFeatures';
+import { CreditsTab } from './components/tenant/CreditsTab';
 import { ResellerConsole } from './components/reseller/ResellerConsole';
 
-// Simulator
 import { VoicebotSimulator } from './components/simulator/VoicebotSimulator';
-
-// Authentication
 import { LoginPage } from './components/auth/LoginPage';
+import { SignupPage } from './components/auth/SignupPage';
+import { LandingPage } from './components/landing/LandingPage';
+import {
+  CONSOLE_SECTIONS, LANDING_SECTIONS, isAuthPath, navigate, roleBasePath, roleFromPath, usePathname, viewFromPath,
+} from './components/landing/router';
+import { initials } from './components/layout/navModel';
+
+const WhatsAppPanel: React.FC = () => {
+  const { setActiveView } = useApp();
+  return (
+    <>
+      <div className="qc-hero" style={{ display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap' }}>
+        <div style={{ width: 56, height: 56, borderRadius: 16, background: 'rgba(37, 211, 102, .16)', display: 'grid', placeItems: 'center', color: '#25D366' }}>
+          <MessageCircle size={28} />
+        </div>
+        <div style={{ flex: 1, minWidth: 240 }}>
+          <h2>WhatsApp assistant</h2>
+          <p>Your agent answers WhatsApp messages sent to your business number using the same knowledge base, and sends your brochure when a customer asks for it.</p>
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
+        {[
+          { icon: FileText, title: 'Brochure delivery', body: 'Upload your brochure once. Callers and chat users get it on WhatsApp or email on request.', cta: 'Set up brochure', view: 'knowledge' },
+          { icon: FlaskConical, title: 'Try the conversation', body: 'Type to your agent the way a WhatsApp customer would and review the summary it writes.', cta: 'Open text simulator', view: 'simulator' },
+          { icon: MessageCircle, title: 'Turn it on', body: 'The WhatsApp assistant is part of your plan. Request access if it is not enabled yet.', cta: 'Plan & features', view: 'integrations' },
+        ].map(({ icon: Icon, title, body, cta, view }) => (
+          <div className="card" key={title} style={{ marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--brand-soft)', color: 'var(--brand)', display: 'grid', placeItems: 'center' }}><Icon size={18} /></div>
+            <h3 style={{ fontSize: 15, fontWeight: 700 }}>{title}</h3>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55, flex: 1 }}>{body}</p>
+            <button type="button" className="btn btn-outline btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setActiveView(view)}>
+              {cta} <ArrowRight size={14} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+};
+
+const WorkspacePicker: React.FC = () => {
+  const { allTenants, switchTenant } = useApp();
+  return (
+    <>
+      <div className="qc-hero">
+        <h2>Choose a client workspace</h2>
+        <p>Open any client you manage to configure agents, review calls and leads, or run a test call on their line.</p>
+      </div>
+      {allTenants.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
+          <Building2 size={28} style={{ marginBottom: 8 }} />
+          <div>No client workspaces are available to this account yet.</div>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
+          {allTenants.map((t) => (
+            <button
+              key={t.tenant_id}
+              type="button"
+              className="card stat-card-hover"
+              onClick={() => switchTenant(t.tenant_id)}
+              style={{ marginBottom: 0, textAlign: 'left', cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'center', font: 'inherit' }}
+            >
+              <span className="qc-avatar" style={{ width: 40, height: 40, borderRadius: 12 }}>{initials(t.name || t.tenant_id)}</span>
+              <span style={{ minWidth: 0, flex: 1 }}>
+                <span style={{ display: 'block', fontWeight: 650, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name || t.tenant_id}</span>
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{t.assigned_did || t.tenant_id}</span>
+              </span>
+              <ArrowRight size={16} color="var(--text-muted)" />
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
+
+/** Replaces the current URL (no extra history entry) and renders nothing. */
+const Redirect: React.FC<{ to: string }> = ({ to }) => {
+  useEffect(() => { navigate(to, { replace: true }); }, [to]);
+  return null;
+};
+
+const NotFound: React.FC<{ signedIn: boolean; home: string }> = ({ signedIn, home }) => (
+  <div className="qc-404">
+    <VoiceOrb size={120} state="idle" />
+    <span className="qc-404-code">404</span>
+    <h1>This page doesn’t exist</h1>
+    <p>The link may be old or mistyped. Let’s get you back on track.</p>
+    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+      <button type="button" className="btn btn-primary" onClick={() => navigate('/')}>Go to the homepage</button>
+      {signedIn && <button type="button" className="btn btn-outline" onClick={() => navigate(home)}>Open your dashboard</button>}
+    </div>
+  </div>
+);
 
 const PortalShell: React.FC = () => {
   const {
-    isAuthenticated,
-    role,
-    activeView,
-    setActiveView,
-    isTestCallModalOpen,
-    setIsTestCallModalOpen,
-    currentTenant,
-    allTenants,
-    switchTenant,
-    showToast,
+    isAuthenticated, role, activeView, setActiveView,
+    isTestCallModalOpen, setIsTestCallModalOpen, currentTenant, showToast,
   } = useApp();
 
   const [testPhoneNumber, setTestPhoneNumber] = useState('');
   const [isCalling, setIsCalling] = useState(false);
+  const path = usePathname();
+  const { session } = useApp();
+  const home = roleBasePath(session?.role || 'tenant');
+  const portal = roleFromPath(path);
 
-  if (!isAuthenticated) {
-    return (
-      <>
-        <LoginPage />
-        <ToastContainer />
-      </>
-    );
+  // /partner/clients: scroll (admin pages are separate pages) the console to that section once it has rendered
+  useEffect(() => {
+    if (!isAuthenticated || portal !== 'reseller') return;
+    const entry = (CONSOLE_SECTIONS[portal] || []).find((x) => x.path === path);
+    if (!entry || entry.section === 'section-top') return;
+    const t = setTimeout(() => document.getElementById(entry.section)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+    return () => clearTimeout(t);
+  }, [path, portal, isAuthenticated]);
+
+  const withToasts = (page: React.ReactNode) => (
+    <>
+      {page}
+      <ToastContainer />
+    </>
+  );
+
+  // Public pages: the landing page is always at /, whether or not you are signed in
+  if (path === '/' || LANDING_SECTIONS[path]) return withToasts(<LandingPage />);
+
+  const auth = isAuthPath(path);
+  if (auth) {
+    if (isAuthenticated) return <Redirect to={home} />;
+    return withToasts(auth === 'login' ? <LoginPage /> : <SignupPage />);
   }
 
+  if (!portal) return withToasts(<NotFound signedIn={isAuthenticated} home={home} />);
+
+  // Dashboard pages need a session: go to sign-in, then come back here
+  if (!isAuthenticated) return <Redirect to={`/login?next=${encodeURIComponent(path)}`} />;
+
+  // A portal this account can't open (e.g. a client typing /admin) goes to its own home
+  if (!allowedFor(session?.role, portal)) return <Redirect to={home} />;
+
+  // Unknown client screen (e.g. /app/typo) falls back to the client home
+  if (portal === 'tenant' && path !== '/app' && !viewFromPath(path)) return <Redirect to="/app" />;
+
   const handlePhoneChange = (val: string) => {
-    // Strip spaces, dashes, brackets, dots
-    let cleaned = val.trim().replace(/[\s\-\(\)\.]/g, '');
-    // If user typed/pasted with +91, 91 (length > 10), or leading 0 (length > 10), strip prefix
-    if (cleaned.startsWith('+91')) {
-      cleaned = cleaned.slice(3);
-    } else if (cleaned.startsWith('91') && cleaned.length > 10) {
-      cleaned = cleaned.slice(2);
-    } else if (cleaned.startsWith('0') && cleaned.length > 10) {
-      cleaned = cleaned.slice(1);
-    }
-    // Keep only digits, max 10
-    const digitsOnly = cleaned.replace(/\D/g, '').slice(0, 10);
-    setTestPhoneNumber(digitsOnly);
+    let cleaned = val.trim().replace(/[\s\-().]/g, '');
+    if (cleaned.startsWith('+91')) cleaned = cleaned.slice(3);
+    else if (cleaned.startsWith('91') && cleaned.length > 10) cleaned = cleaned.slice(2);
+    else if (cleaned.startsWith('0') && cleaned.length > 10) cleaned = cleaned.slice(1);
+    setTestPhoneNumber(cleaned.replace(/\D/g, '').slice(0, 10));
   };
 
   const handleTriggerTestCall = async (e: React.FormEvent) => {
     e.preventDefault();
     const digits = testPhoneNumber.replace(/\D/g, '');
-    if (!digits) {
-      showToast('Please enter your 10-digit mobile number.', 'warning');
-      return;
-    }
     if (digits.length !== 10) {
-      showToast('Please enter a valid 10-digit mobile number.', 'warning');
+      showToast('Enter a valid 10-digit mobile number.', 'warning');
       return;
     }
     if (isCalling) return;
-
     const fullTargetNumber = `+91${digits}`;
     setIsCalling(true);
-    showToast(`Dispatching outbound Asterisk SIP call to ${fullTargetNumber}...`, 'info');
-    
     try {
       const res = await apiClient.triggerOutboundCall(fullTargetNumber, currentTenant.tenant_id);
-      setIsCalling(false);
-      setIsTestCallModalOpen(false);
       if (res.success) {
-        showToast(res.message || `Call initiated to ${fullTargetNumber}! Session ID: ${res.call_id || 'active'}`, 'success');
+        setIsTestCallModalOpen(false);
+        showToast(res.message || `Calling ${fullTargetNumber}…`, 'success');
       } else {
-        showToast(res.message || `Failed to initiate call to ${fullTargetNumber}.`, 'error');
+        showToast(res.message || `Couldn't call ${fullTargetNumber}.`, 'error');
       }
     } catch (err: any) {
+      showToast(err?.message || `Couldn't call ${fullTargetNumber}.`, 'error');
+    } finally {
       setIsCalling(false);
-      setIsTestCallModalOpen(false);
-      showToast(err?.message || `Failed to dispatch call to ${fullTargetNumber}.`, 'error');
     }
   };
 
   const renderView = () => {
-    if (role === 'admin') {
-      return <SuperAdminConsole />;
-    }
-
-    if (role === 'reseller') {
-      return <ResellerConsole />;
-    }
-
-    // Role: Tenant. Admins and resellers must pick a client workspace first.
-    if (!currentTenant.tenant_id) {
-      return (
-        <div className="card" style={{ padding: '24px' }}>
-          <h3 style={{ marginBottom: '8px' }}>Select a client workspace</h3>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: '16px' }}>
-            Choose the tenant you want to manage.
-          </p>
-          {allTenants.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No client workspaces are available to this account.</p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {allTenants.map((t) => (
-                <button
-                  key={t.tenant_id}
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ justifyContent: 'space-between', display: 'flex' }}
-                  onClick={() => switchTenant(t.tenant_id)}
-                >
-                  <span>{t.name || t.tenant_id}</span>
-                  <code style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}>{t.tenant_id}</code>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      );
-    }
+    if (role === 'admin') return path.startsWith('/admin/features') ? <AdminFeatures /> : <SuperAdminConsole />;
+    if (role === 'reseller') return <ResellerConsole />;
+    if (!currentTenant.tenant_id) return <WorkspacePicker />;
 
     switch (activeView) {
-      case 'overview':    return <OverviewTab />;
-      case 'agents':      return <AgentsTab />;
-      case 'telemetry':   return <OverviewTab />;
-      case 'calls':       return <CallsTab />;
-      case 'leads':       return <LeadsTab />;
-      case 'workflows':   return <WorkflowsTab />;
+      case 'overview':     return <HomeTab />;
+      case 'agents':       return <AgentsTab />;
+      case 'telemetry':    return <OverviewTab />;
+      case 'calls':        return <CallsTab />;
+      case 'leads':        return <LeadsTab />;
+      case 'workflows':    return <WorkflowsTab />;
       case 'integrations': return <IntegrationsTab />;
-      case 'knowledge':   return <KnowledgeBaseTab />;
-      case 'telephony':   return <TelephonyTab />;
-      case 'livecall':    return <LiveCallLab />;
-      case 'simulator':   return <VoicebotSimulator />;
-      case 'whatsapp':    return (
-        <div className="card">
-          <div className="card-header">
-            <div>
-              <h3>💬 WhatsApp AI Conversational Studio</h3>
-              <p>Meta Cloud API native integration with brochure dispatch and multi-turn qualification.</p>
-            </div>
-          </div>
-          <div style={{ padding: '24px', textAlign: 'center' }}>
-            <div style={{ fontSize: '3rem', marginBottom: '16px' }}>📱</div>
-            <h4 style={{ fontWeight: 800, marginBottom: '8px' }}>Direct WhatsApp Channel Connected</h4>
-            <p style={{ color: 'var(--text-muted)', maxWidth: '520px', margin: '0 auto 20px auto', fontSize: '0.88rem' }}>
-              Your callers receive immediate follow-up brochures, admission links, and pricing quotes via WhatsApp upon call completion.
-            </p>
-          </div>
-        </div>
-      );
-      default:            return <OverviewTab />;
+      case 'knowledge':    return <KnowledgeBaseTab />;
+      case 'telephony':    return <TelephonyTab />;
+      case 'livecall':     return <LiveCallLab />;
+      case 'simulator':    return <VoicebotSimulator />;
+      case 'whatsapp':     return <WhatsAppPanel />;
+      case 'credits':      return <CreditsTab />;
+      default:             return <HomeTab />;
     }
   };
 
+  const ready = testPhoneNumber.length === 10;
+
   return (
     <div className="app-layout">
-      {/* Authentic fixed left sidebar */}
       <Sidebar />
-
-      {/* Main app viewport */}
       <div className="app-main">
         <Navbar />
-        <main className="app-viewport">
+        <main className="app-viewport" key={`${role}:${activeView}`}>
           {renderView()}
         </main>
       </div>
 
-      {/* Global Toast Container */}
+      <CommandPalette />
       <ToastContainer />
 
-      {/* Test Phone Call Modal */}
       {isTestCallModalOpen && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsTestCallModalOpen(false);
-          }}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(28, 24, 21, 0.6)',
-            backdropFilter: 'blur(6px)',
-            zIndex: 99999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              maxWidth: '460px',
-              width: '100%',
-              padding: '24px',
-              boxShadow: 'var(--shadow-lg)',
-              animation: 'fadeIn 0.2s ease-out',
-            }}
-          >
-            <div className="card-header" style={{ marginBottom: '16px', paddingBottom: '12px' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.15rem' }}>📞 Test Outbound Phone Call</h3>
-                <div style={{ fontSize: '0.78rem', color: 'var(--brown)', fontWeight: 700, marginTop: '2px' }}>
-                  {currentTenant.name} ({currentTenant.assigned_did})
-                </div>
-              </div>
+        <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setIsTestCallModalOpen(false); }}>
+          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="tc-title" style={{ maxWidth: 440, padding: 0, overflow: 'hidden' }}>
+            <div style={{ background: 'var(--stage)', padding: '28px 24px 22px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, position: 'relative' }}>
               <button
                 type="button"
                 onClick={() => setIsTestCallModalOpen(false)}
-                style={{ background: 'transparent', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}
+                aria-label="Close"
+                style={{ position: 'absolute', top: 12, right: 12, background: 'rgba(255,255,255,.08)', border: 0, color: '#fff', width: 30, height: 30, borderRadius: 8, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
               >
-                ✕
+                <X size={16} />
               </button>
+              <VoiceOrb size={96} state={isCalling ? 'speaking' : 'idle'} />
+              <div style={{ textAlign: 'center', color: '#fff' }}>
+                <h3 id="tc-title" style={{ fontSize: 18, fontWeight: 700, letterSpacing: '-0.02em' }}>Get a call from your agent</h3>
+                <p style={{ fontSize: 13, color: 'rgba(255,255,255,.62)', marginTop: 4 }}>
+                  {currentTenant.name}{currentTenant.assigned_did ? ` · from ${currentTenant.assigned_did}` : ''}
+                </p>
+              </div>
             </div>
 
-            <form onSubmit={handleTriggerTestCall} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '6px' }}>
-                  Enter Destination Mobile Phone Number *
-                </label>
-                
-                {/* Prefix + Number Input Group */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'stretch',
-                    border: '1.5px solid var(--border)',
-                    borderRadius: '10px',
-                    overflow: 'hidden',
-                    background: 'var(--bg-card)',
-                    transition: 'border-color 0.16s ease, box-shadow 0.16s ease',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '0 12px',
-                      background: 'var(--bg-surface-subtle)',
-                      borderRight: '1.5px solid var(--border)',
-                      color: 'var(--text-primary)',
-                      fontWeight: 700,
-                      fontSize: '0.92rem',
-                      fontFamily: 'var(--font-mono, monospace)',
-                      userSelect: 'none',
-                    }}
-                    title="Country Code: India (+91) Default"
-                  >
-                    <span style={{ fontSize: '1rem', lineHeight: 1 }}>🇮🇳</span>
-                    <span>+91</span>
-                  </div>
-
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    required
-                    value={testPhoneNumber}
-                    onChange={(e) => handlePhoneChange(e.target.value)}
-                    placeholder="98765 43210"
-                    style={{
-                      flex: 1,
-                      border: 'none',
-                      outline: 'none',
-                      background: 'transparent',
-                      fontFamily: 'var(--font-mono, monospace)',
-                      fontSize: '1.02rem',
-                      letterSpacing: '0.04em',
-                      padding: '10px 14px',
-                      color: 'var(--text-primary)',
-                    }}
-                    maxLength={14}
-                    autoFocus
-                  />
-
-                  {testPhoneNumber && (
-                    <button
-                      type="button"
-                      onClick={() => setTestPhoneNumber('')}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: 'var(--text-muted)',
-                        padding: '0 12px',
-                        cursor: 'pointer',
-                        fontSize: '0.85rem',
-                      }}
-                      title="Clear number"
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-
-                {/* Helper info & digit counter */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
-                  <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                    Destination: <strong style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono, monospace)' }}>+91 {testPhoneNumber || 'XXXXXXXXXX'}</strong>
-                  </span>
-                  <span
-                    style={{
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      color: testPhoneNumber.length === 10 ? 'var(--emerald)' : 'var(--text-muted)',
-                      fontFamily: 'var(--font-mono, monospace)',
-                    }}
-                  >
-                    {testPhoneNumber.length === 10 ? '✓ Ready' : `${testPhoneNumber.length}/10 digits`}
-                  </span>
-                </div>
-
-                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
-                  Dials this number from your workspace line ({currentTenant.assigned_did || 'assigned line'}). Billed to tenant wallet.
+            <form onSubmit={handleTriggerTestCall} style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <label htmlFor="tc-phone" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>Your mobile number</label>
+              <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden', background: '#fff', marginTop: -6 }}>
+                <span style={{ padding: '0 12px', display: 'flex', alignItems: 'center', background: 'var(--bg-surface-subtle)', borderRight: '1px solid var(--border)', fontFamily: 'var(--font-mono)', fontWeight: 600, fontSize: 14 }}>+91</span>
+                <input
+                  id="tc-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  required
+                  autoFocus
+                  value={testPhoneNumber}
+                  onChange={(e) => handlePhoneChange(e.target.value)}
+                  placeholder="98765 43210"
+                  maxLength={14}
+                  style={{ flex: 1, border: 0, outline: 0, padding: '12px 14px', fontSize: 16, fontFamily: 'var(--font-mono)', letterSpacing: '.04em', background: 'transparent', color: 'var(--text-primary)' }}
+                />
+                <span style={{ padding: '0 12px', display: 'flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: ready ? 'var(--emerald)' : 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                  {testPhoneNumber.length}/10
                 </span>
               </div>
-
-              <button
-                type="submit"
-                disabled={isCalling || testPhoneNumber.length !== 10}
-                className="btn btn-primary"
-                style={{
-                  width: '100%',
-                  padding: '12px',
-                  fontWeight: 700,
-                  fontSize: '0.95rem',
-                  background: testPhoneNumber.length === 10 ? '#2B2118' : 'var(--accent)',
-                  marginTop: '4px',
-                  cursor: isCalling || testPhoneNumber.length !== 10 ? 'not-allowed' : 'pointer',
-                  opacity: isCalling || testPhoneNumber.length !== 10 ? 0.65 : 1,
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                {isCalling
-                  ? 'Dialing Asterisk Gateway...'
-                  : testPhoneNumber.length === 10
-                  ? `📞 Call +91 ${testPhoneNumber} Now 🚀`
-                  : '📞 Call My Phone Now 🚀'}
+              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -4 }}>Your agent dials this number from your workspace line. The call is billed to your wallet.</p>
+              <button type="submit" disabled={isCalling || !ready} className="btn btn-gradient" style={{ padding: '12px', fontSize: 14.5 }}>
+                <PhoneOutgoing size={16} /> {isCalling ? 'Dialing…' : ready ? `Call +91 ${testPhoneNumber}` : 'Call my phone'}
               </button>
-            </form>
-
-            <div style={{ marginTop: '18px', paddingTop: '16px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Want in-browser audio & conversational lab?</span>
               <button
                 type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  setIsTestCallModalOpen(false);
-                  setActiveView('livecall');
-                }}
-                style={{ fontSize: '0.76rem' }}
+                className="btn btn-outline"
+                onClick={() => { setIsTestCallModalOpen(false); setActiveView('livecall'); }}
               >
-                Open Call Lab 🧪
+                <FlaskConical size={15} /> Test in the browser instead
               </button>
-            </div>
+            </form>
           </div>
         </div>
       )}
     </div>
   );
 };
+
+function allowedFor(sessionRole: string | undefined, portal: string): boolean {
+  // Mirrors rolesFor() in AppContext: admins open admin + client workspaces, partners open partner + client
+  if (sessionRole === 'admin') return portal === 'admin' || portal === 'tenant';
+  if (sessionRole === 'reseller') return portal === 'reseller' || portal === 'tenant';
+  return portal === 'tenant';
+}
 
 function App() {
   return (

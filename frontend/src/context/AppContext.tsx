@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import type { UserRole, Tenant, SystemStatus } from '../types';
 import { apiClient, getSession, clearSession, UNAUTHORIZED_EVENT } from '../services/api';
 import type { SessionInfo } from '../services/api';
+import { navigate, roleBasePath, roleFromPath, usePathname, viewFromPath, viewPath } from '../components/landing/router';
 
 interface Toast {
   id: string;
@@ -74,23 +75,37 @@ const defaultSystemStatus: SystemStatus = {
 
 function rolesFor(session: SessionInfo | null): UserRole[] {
   if (!session) return [];
-  if (session.role === 'admin') return ['admin', 'tenant'];
+  if (session.role === 'admin') return ['admin'];
   if (session.role === 'reseller') return ['reseller', 'tenant'];
   return ['tenant'];
 }
 
+const WORKSPACE_KEY = 'qwickcall_workspace';
+
 function tenantFromSession(session: SessionInfo | null): Tenant {
-  return session?.role === 'tenant' && session.tenantId
-    ? { ...emptyTenant, tenant_id: session.tenantId, name: session.tenantId, company_name: session.tenantId }
-    : emptyTenant;
+  if (session?.role === 'tenant' && session.tenantId) {
+    return { ...emptyTenant, tenant_id: session.tenantId, name: session.tenantId, company_name: session.tenantId };
+  }
+  // Admins and partners: reopen the client workspace they had open before a refresh
+  const remembered = session ? (() => { try { return sessionStorage.getItem(WORKSPACE_KEY); } catch { return null; } })() : null;
+  return remembered ? { ...emptyTenant, tenant_id: remembered, name: remembered, company_name: remembered } : emptyTenant;
+}
+
+function rememberWorkspace(tenantId: string | null) {
+  try {
+    if (tenantId) sessionStorage.setItem(WORKSPACE_KEY, tenantId);
+    else sessionStorage.removeItem(WORKSPACE_KEY);
+  } catch {
+    // storage unavailable
+  }
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<SessionInfo | null>(() => getSession());
-  const [role, setRoleState] = useState<UserRole>(() => getSession()?.role || 'tenant');
-  const [activeView, setActiveView] = useState<string>('overview');
+  // The URL is the source of truth for which portal and screen is open (see components/landing/router.ts)
+  const path = usePathname();
   const [currentTenant, setCurrentTenant] = useState<Tenant>(() => tenantFromSession(getSession()));
   const [allTenants, setAllTenants] = useState<Tenant[]>([]);
   const [systemStatus, setSystemStatus] = useState<SystemStatus>(defaultSystemStatus);
@@ -100,7 +115,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isSellAgentModalOpen, setIsSellAgentModalOpen] = useState<boolean>(false);
   const [isOnboardResellerModalOpen, setIsOnboardResellerModalOpen] = useState<boolean>(false);
   const [isOnboardTenantModalOpen, setIsOnboardTenantModalOpen] = useState<boolean>(false);
-  const [activeTTS, setActiveTTS] = useState<string>('⚡ Sarvam Bulbul (Hindi/Eng)');
+  const [activeTTS, setActiveTTS] = useState<string>('Edge TTS');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
   const removeToast = useCallback((id: string) => {
@@ -115,29 +130,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const isAuthenticated = !!session;
   const allowedRoles = rolesFor(session);
+  const pathRole = roleFromPath(path);
+  const role: UserRole = pathRole && allowedRoles.includes(pathRole) ? pathRole : (session?.role || 'tenant');
+  const activeView = viewFromPath(path) || 'overview';
+
+  const setActiveView = useCallback((view: string) => {
+    navigate(viewPath(view));
+  }, []);
 
   const setRole = useCallback((next: UserRole) => {
     if (!rolesFor(getSession()).includes(next)) {
       showToast('Your account does not have access to that portal.', 'warning');
       return;
     }
-    setRoleState(next);
+    if (roleFromPath(window.location.pathname) !== next) navigate(roleBasePath(next));
   }, []);
 
   const completeLogin = useCallback((next: SessionInfo, tenant?: Partial<Tenant>) => {
     setSession(next);
-    setRoleState(next.role);
-    setActiveView('overview');
     const base = tenantFromSession(next);
     setCurrentTenant(tenant && next.role === 'tenant' ? { ...base, ...tenant } as Tenant : base);
+    // Return to the page that asked for sign-in (only same-site app paths), else the portal's home
+    const wanted = new URLSearchParams(window.location.search).get('next') || '';
+    const wantedRole = roleFromPath(wanted);
+    const target = wanted.startsWith('/') && !wanted.startsWith('//') && wantedRole && rolesFor(next).includes(wantedRole)
+      ? wanted
+      : roleBasePath(next.role);
+    navigate(target, { replace: true });
   }, []);
 
   const endSession = useCallback((message: string, type: 'info' | 'warning') => {
     clearSession();
+    rememberWorkspace(null);
     setSession(null);
-    setRoleState('tenant');
     setCurrentTenant(emptyTenant);
     setAllTenants([]);
+    // Signed-out users land on the sign-in page, not the marketing site
+    navigate('/login', { replace: true });
     showToast(message, type);
   }, []);
 
@@ -172,6 +201,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const switchTenant = useCallback(async (tenantId: string) => {
     // Admins and resellers open client workspaces with their own token; the server checks access
     const details = await apiClient.getTenantDetails(tenantId);
+    if (getSession()?.role !== 'tenant') rememberWorkspace(tenantId);
     if (details) {
       setCurrentTenant(details);
     } else {
@@ -195,7 +225,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (cancelled) return;
       setSystemStatus(status);
       if (status.active_tts) {
-        setActiveTTS(status.active_tts.toLowerCase().includes('sarvam') ? '⚡ Sarvam Bulbul (Hindi/Eng)' : '⚡ Deepgram Aura');
+        const e = status.active_tts.toLowerCase();
+        setActiveTTS(e.includes('sarvam') ? 'Sarvam Bulbul' : e.includes('eleven') ? 'ElevenLabs' : e.includes('deepgram') ? 'Deepgram Aura' : 'Edge TTS');
       }
       if (tenantDetails) {
         setCurrentTenant(tenantDetails);

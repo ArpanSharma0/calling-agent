@@ -936,6 +936,25 @@ button.lp-hc:hover .lp-pc-orb { scale: 1.06; }
   transition: --t1 1s var(--ease), --t2 1s var(--ease);
 }
 
+/* Desktop and tablet: portrait cards fanned out like a hand of cards. Each inner card tucks
+   a little behind the phone and each outer card a little behind its neighbour, so the row
+   keeps its depth while every card still reads as a whole card. */
+@media (min-width: 641px) {
+  .lp-lockup { --x1: 176px; --x2: 330px; --sc1: 1; --sc2: .8; min-height: 470px; }
+  .lp-lockup .lp-hc { width: 220px; height: 292px; margin: -146px 0 0 -110px; border-radius: 24px; box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .08); }
+  /* Content leans away from the tucked edge */
+  .lp-lockup .lp-hc.slot-m1 { --cl: 14px; --cr: 42px; --pl: 14px; --ox: 44%; --spread: -40px; --lift: -12px; }
+  .lp-lockup .lp-hc.slot-p1 { --cl: 42px; --cr: 14px; --pl: 46px; --ox: 56%; --spread: 40px; --lift: -12px; }
+  .lp-lockup .lp-hc.slot-m2 { --cl: 14px; --cr: 58px; --pl: 14px; --ox: 40%; --spread: -80px; --lift: -24px; filter: brightness(.93); }
+  .lp-lockup .lp-hc.slot-p2 { --cl: 58px; --cr: 14px; --pl: 62px; --ox: 60%; --spread: 80px; --lift: -24px; filter: brightness(.93); }
+  .lp-lockup .lp-pc-orb { width: 50%; top: 40%; }
+  .lp-lockup .lp-pc-caption b { font-size: 15px; }
+}
+@media (min-width: 641px) and (max-width: 1180px) { .lp-lockup { zoom: .84; } }
+@media (min-width: 641px) and (max-width: 760px) {
+  .lp-lockup .lp-hc.slot-m2, .lp-lockup .lp-hc.slot-p2 { opacity: 0; pointer-events: none; }
+}
+
 @media (max-width: 640px) {
   .lp-lockup { zoom: .78; --x1: 74px; --x2: 185px; --sc1: .82; --sc2: .57; }
   .lp-lockup .lp-hc { zoom: 1; }

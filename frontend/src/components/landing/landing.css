@@ -786,26 +786,35 @@
   .lp-step-phone-inline { display: none; }
 }
 
-/* Phone: counselors become a stacked deck; each card pins under the nav and the next one slides over it */
+/* Counselors are a stacked deck on every screen: each card pins under the nav and the next one slides over it */
+.lp-counselors { overflow: clip; }
+.lp-voices {
+  background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0 0 4px;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.lp-voices .lp-voice, .lp-voices.in .lp-voice {
+  position: sticky; top: calc(var(--deck-top, 96px) + var(--i, 0) * 14px);
+  min-height: 232px; margin-bottom: 22px; padding: 26px 28px;
+  background: #fff; border: 1px solid #e7e5e4; border-radius: 24px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .08);
+  opacity: 1; transition: none; transform-origin: 50% 0;
+  transform: translate3d(0, calc(var(--c, 0) * -6px), 0) scale(calc(1 - var(--c, 0) * .07)) rotate(calc(var(--c, 0) * (var(--i, 0) - 1.5) * 1.2deg));
+}
+.lp-voices .lp-voice::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; background: #000; pointer-events: none;
+  opacity: calc(var(--c, 0) * .05);
+}
+.lp-voices .lp-voice:first-child { border-top: 1px solid #e7e5e4; }
+.lp-voices .lp-voice:last-child { margin-bottom: 0; }
+/* Two-column screens: the heading stays beside the deck while the cards stack */
+@media (min-width: 834px) {
+  .lp-counselors-grid { align-items: start; }
+  .lp-counselors-copy { position: sticky; top: 140px; }
+  .lp-voices { --deck-top: 120px; padding-bottom: 80px; }
+}
 @media (max-width: 640px) {
-  .lp-counselors { overflow: clip; }
-  .lp-voices {
-    background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0 0 4px;
-    backdrop-filter: none; -webkit-backdrop-filter: none;
-  }
-  .lp-voices .lp-voice, .lp-voices.in .lp-voice {
-    position: sticky; top: calc(66px + var(--i, 0) * 12px);
-    min-height: 232px; margin-bottom: 18px; padding: 20px 18px;
-    background: #fff; border: 1px solid #e7e5e4; border-radius: 22px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, .08);
-    opacity: 1; transition: none; transform-origin: 50% 0;
-    transform: translate3d(0, calc(var(--c, 0) * -6px), 0) scale(calc(1 - var(--c, 0) * .07)) rotate(calc(var(--c, 0) * (var(--i, 0) - 1.5) * 1.2deg));
-  }
-  .lp-voices .lp-voice::after {
-    content: ''; position: absolute; inset: 0; border-radius: inherit; background: #000; pointer-events: none;
-    opacity: calc(var(--c, 0) * .05);
-  }
-  .lp-voices .lp-voice:last-child { margin-bottom: 0; }
+  .lp-voices { --deck-top: 66px; }
+  .lp-voices .lp-voice, .lp-voices.in .lp-voice { top: calc(66px + var(--i, 0) * 12px); margin-bottom: 18px; padding: 20px 18px; border-radius: 22px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

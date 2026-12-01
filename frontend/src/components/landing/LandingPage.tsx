@@ -1059,10 +1059,9 @@ const Counselors: React.FC = () => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
-  // Phone only: the cards stack as you scroll; --c (0 to 1) is how far the next card has covered this one
+  // The cards stack as you scroll; --c (0 to 1) is how far the next card has covered this one
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
   useScrollFrame(() => {
-    if (window.innerWidth > 640) return;
     const els = cardRefs.current;
     const rects = els.map((el) => el?.getBoundingClientRect());
     els.forEach((el, i) => {

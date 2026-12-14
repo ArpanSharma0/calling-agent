@@ -41,6 +41,8 @@ export interface SessionInfo {
   resellerId?: string;
   email?: string;
   expiresAt?: number;
+  /** Set when a platform admin opened this client workspace from the admin console. */
+  openedByAdmin?: string;
 }
 
 function decodeJwtPayload(token: string): Record<string, any> | null {
@@ -71,6 +73,7 @@ function sessionFromToken(token: string | null): SessionInfo | null {
     resellerId: claims.reseller_id,
     email: claims.email,
     expiresAt: typeof claims.exp === 'number' ? claims.exp * 1000 : undefined,
+    openedByAdmin: typeof claims.opened_by_admin === 'string' ? claims.opened_by_admin : undefined,
   };
 }
 
@@ -104,6 +107,13 @@ let memoryToken: string | null = null;
 export function clearSession(): void {
   memoryToken = null;
   try {
+    // A client workspace the admin opened lives only in this tab: signing out of it must not sign the
+    // admin out of their own console in the other tab.
+    const tabToken = sessionStorage.getItem(TOKEN_KEY);
+    if (tabToken && decodeJwtPayload(tabToken)?.opened_by_admin) {
+      sessionStorage.removeItem(TOKEN_KEY);
+      return;
+    }
     localStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(TOKEN_KEY);
     LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
@@ -181,6 +191,51 @@ export const apiClient = {
   // ---------------------------------------------------------------------------
   loginTenant(username: string, password: string, remember = true) {
     return login('/api/v1/tenant/login', { username, password }, remember, 'Invalid tenant credentials');
+  },
+
+  /** Forgot password: always "ok" for a well-formed request, whether or not the email has an account. */
+  async forgotPassword(email: string): Promise<{ ok: boolean; message: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/tenant/password/forgot`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      if (res.ok) return { ok: true, message: '' };
+      return { ok: false, message: await errorText(res, 'Couldn’t send the link') };
+    } catch (e: any) {
+      return { ok: false, message: e?.message || 'Network connection failed' };
+    }
+  },
+
+  /** Who a welcome / reset link is for, if it is still valid. */
+  async passwordLinkInfo(token: string): Promise<{ ok: true; data: { purpose: string; business_name: string; email: string } } | { ok: false; message: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/tenant/password/link?token=${encodeURIComponent(token)}`);
+      if (res.ok) return { ok: true, data: await res.json() };
+      return { ok: false, message: await errorText(res, 'This link has expired or was already used. Ask for a new one.') };
+    } catch (e: any) {
+      return { ok: false, message: e?.message || 'Network connection failed' };
+    }
+  },
+
+  /** Set a password from a welcome / reset link; signs the client in. */
+  async setPasswordWithLink(token: string, password: string): Promise<{ ok: true; session: SessionInfo; data: any } | { ok: 'saved'; message: string } | { ok: false; message: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/tenant/password/set`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, password }),
+      });
+      if (!res.ok) return { ok: false, message: await errorText(res, 'Couldn’t save your password') };
+      const data = await res.json();
+      if (!data.token) return { ok: 'saved', message: data.message || 'Password saved. Please sign in.' };
+      const session = storeToken(data.token, true);
+      if (!session) return { ok: false, message: 'The server returned an unusable session token.' };
+      return { ok: true, session, data };
+    } catch (e: any) {
+      return { ok: false, message: e?.message || 'Network connection failed' };
+    }
   },
 
   /** Public self sign-up: creates a trial workspace, then signs the new client in. */
@@ -1170,6 +1225,7 @@ export const apiClient = {
             plan: t.plan,
             total_calls: t.total_calls ?? 0,
             total_airtime_minutes: t.total_airtime_minutes ?? 0,
+            admin_workspace_access: !!t.admin_workspace_access,
           }));
         }
       }
@@ -1440,6 +1496,49 @@ export const apiClient = {
       return res.ok;
     } catch {
       return false;
+    }
+  },
+
+  /** Email a client a fresh link to set their password (admin or partner). `link` is set only when the email failed. */
+  /** Opens a client's workspace in a new tab as that client (only clients the server allows). */
+  async openClientWorkspace(tenantId: string): Promise<{ ok: boolean; message: string }> {
+    try {
+      const res = await authFetch(`${API_BASE}/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/workspace-session`, {
+        method: 'POST',
+        headers: getAdminAuthHeader(),
+      });
+      if (!res.ok) return { ok: false, message: await errorText(res, 'Couldn’t open the client workspace') };
+      const data = await res.json();
+      // A tab opened with window.open starts with a copy of this tab's sessionStorage: put the client
+      // sign-in there just for the copy, then put this tab's own value back.
+      const prev = sessionStorage.getItem(TOKEN_KEY);
+      sessionStorage.setItem(TOKEN_KEY, data.token);
+      let win: Window | null = null;
+      try {
+        win = window.open('/app', '_blank');
+      } finally {
+        if (prev) sessionStorage.setItem(TOKEN_KEY, prev);
+        else sessionStorage.removeItem(TOKEN_KEY);
+      }
+      if (!win) return { ok: false, message: 'Your browser blocked the new tab. Allow pop-ups for this site and try again.' };
+      return { ok: true, message: `Opened ${data.business_name || tenantId} in a new tab.` };
+    } catch (e: any) {
+      return { ok: false, message: e?.message || 'Network connection failed' };
+    }
+  },
+
+  async sendClientLoginLink(tenantId: string, asPartner = false): Promise<{ ok: boolean; message: string; link?: string | null }> {
+    try {
+      const base = asPartner ? `${API_BASE}/api/v1/reseller/clients` : `${API_BASE}/api/v1/admin/tenants`;
+      const res = await authFetch(`${base}/${encodeURIComponent(tenantId)}/login-link`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(asPartner ? getResellerAuthHeader() : getAdminAuthHeader()) },
+      });
+      if (!res.ok) return { ok: false, message: await errorText(res, 'Couldn’t send the password link') };
+      const data = await res.json();
+      return { ok: true, message: data.message, link: data.link };
+    } catch (e: any) {
+      return { ok: false, message: e?.message || 'Network connection failed' };
     }
   },
 

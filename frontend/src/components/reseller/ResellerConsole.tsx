@@ -82,6 +82,17 @@ export const ResellerConsole: React.FC = () => {
   const currentMargin = Math.max(0, sellRetailRate - wholesaleRate);
   const currentMarginPercent = sellRetailRate > 0 ? Math.round((currentMargin / sellRetailRate) * 100) : 0;
 
+  /** Where the client's password link went. If the email couldn't be sent, the link is copied to pass on by hand. */
+  const reportInvite = async (invite: { sent?: boolean; link?: string | null } | undefined, email: string) => {
+    if (!invite) return;
+    if (invite.sent) { showToast(`Password link emailed to ${email}.`, 'success'); return; }
+    if (invite.link) {
+      const copied = await navigator.clipboard?.writeText(invite.link).then(() => true, () => false);
+      showToast(copied ? 'The email couldn’t be sent, so the password link is copied. Send it to your client yourself.'
+                       : `The email couldn’t be sent. Password link: ${invite.link}`, 'warning');
+    }
+  };
+
   const handleSellAgentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sellBizName.trim() || !sellEmail.trim()) {
@@ -106,6 +117,7 @@ export const ResellerConsole: React.FC = () => {
 
     if (res && (res.status === 'success' || res.tenant_id)) {
       showToast(`✓ Provisioned ${sellBizName} with ₹${sellRetailRate}/min (+₹${currentMargin.toFixed(2)}/min profit)!`, 'success');
+      await reportInvite(res.invite, sellEmail.trim());
       setIsSellAgentModalOpen(false);
       setSellBizName('');
       setSellEmail('');
@@ -409,6 +421,19 @@ export const ResellerConsole: React.FC = () => {
                             </button>
                             <button
                               type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={async () => {
+                                const r = await apiClient.sendClientLoginLink(cl.tenant_id, true);
+                                if (!r.ok) { showToast(r.message, 'error'); return; }
+                                await reportInvite({ sent: !r.link, link: r.link }, cl.email || '');
+                              }}
+                              style={{ fontSize: '0.74rem', padding: '4px 8px' }}
+                              title="Email the client a link to set a new password"
+                            >
+                              Login link
+                            </button>
+                            <button
+                              type="button"
                               className="btn btn-primary btn-sm"
                               onClick={async () => {
                                 await switchTenant(cl.tenant_id);
@@ -513,6 +538,9 @@ export const ResellerConsole: React.FC = () => {
                     required
                     style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
                   />
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '6px 0 0' }}>
+                    We’ll email them a link to set their own password.
+                  </p>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>

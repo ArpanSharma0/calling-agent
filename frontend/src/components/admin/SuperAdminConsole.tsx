@@ -55,7 +55,6 @@ export const SuperAdminConsole: React.FC = () => {
   // Onboard Tenant Form
   const [tntName, setTntName] = useState('');
   const [tntEmail, setTntEmail] = useState('');
-  const [tntPassword, setTntPassword] = useState('');
   const [tntReseller, setTntReseller] = useState('direct');
   const [tntPlan, setTntPlan] = useState('growth');
   const [tntRate, setTntRate] = useState(5.0);
@@ -171,6 +170,18 @@ export const SuperAdminConsole: React.FC = () => {
     }
   };
 
+  /** After creating a client or resending their link: say where the password link went. If the email couldn't be
+   *  sent, the link is copied so the admin can pass it on themselves. */
+  const reportInvite = async (invite: { sent?: boolean; link?: string | null } | undefined, email: string) => {
+    if (!invite) return;
+    if (invite.sent) { showToast(`Password link emailed to ${email}.`, 'success'); return; }
+    if (invite.link) {
+      const copied = await navigator.clipboard?.writeText(invite.link).then(() => true, () => false);
+      showToast(copied ? 'The email couldn’t be sent, so the password link is copied. Send it to the client yourself.'
+                       : `The email couldn’t be sent. Password link: ${invite.link}`, 'warning');
+    }
+  };
+
   const handleOnboardTenantSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tntName.trim() || !tntEmail.trim()) {
@@ -184,7 +195,6 @@ export const SuperAdminConsole: React.FC = () => {
     const res = await apiClient.createAdminTenant({
       business_name: tntName.trim(),
       email: tntEmail.trim(),
-      password: tntPassword,
       reseller_id: tntReseller === 'direct' ? null : tntReseller,
       plan: tntPlan,
       rate_per_min: tntRate,
@@ -201,6 +211,7 @@ export const SuperAdminConsole: React.FC = () => {
 
     if (res && (res.status === 'success' || res.tenant_id)) {
       const createdTid = res.tenant?.tenant_id || res.tenant_id;
+      await reportInvite(res.invite, tntEmail.trim());
       if (createdTid && (tntKbPdf || tntKbUrl.trim())) {
         showToast('Indexing knowledge base into RAG…', 'info');
         const kbRes = await apiClient.adminOnboardTenantKnowledge(createdTid, tntKbPdf, tntKbUrl);
@@ -708,27 +719,32 @@ export const SuperAdminConsole: React.FC = () => {
                           >
                             Rate
                           </button>
+                          {t.admin_workspace_access && t.status === 'active' && (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={async () => {
+                                const r = await apiClient.openClientWorkspace(t.tenant_id);
+                                showToast(r.message, r.ok ? 'success' : 'error');
+                              }}
+                              style={{ fontSize: '0.72rem', padding: '4px 8px', borderColor: 'var(--brand)', color: 'var(--brand)' }}
+                              title="Open this client's dashboard in a new tab, signed in as the client"
+                            >
+                              Open workspace
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn btn-outline btn-sm"
-                            onClick={() => {
-                              setEditModal({
-                                isOpen: true,
-                                targetType: 'tenant',
-                                action: 'password',
-                                id: t.tenant_id,
-                                title: 'Reset Client Login Password',
-                                subtitle: `Update authentication password for tenant: ${t.name}`,
-                                label: 'New Password',
-                                value: '',
-                                presets: [],
-                                hint: 'Tenant client will immediately authenticate into their workspace using this password.',
-                              });
+                            onClick={async () => {
+                              const r = await apiClient.sendClientLoginLink(t.tenant_id);
+                              if (!r.ok) { showToast(r.message, 'error'); return; }
+                              await reportInvite({ sent: !r.link, link: r.link }, t.email || '');
                             }}
                             style={{ fontSize: '0.72rem', padding: '4px 8px', borderColor: 'var(--brand)', color: 'var(--brand)' }}
-                            title="Reset client login password"
+                            title="Email the client a link to set a new password"
                           >
-                            Password
+                            Send login link
                           </button>
                           <button
                             type="button"
@@ -1065,8 +1081,8 @@ export const SuperAdminConsole: React.FC = () => {
                     key={s.num}
                     type="button"
                     onClick={() => {
-                      if (s.num > 1 && (!tntName.trim() || !tntEmail.trim() || !tntPassword)) {
-                        showToast('Fill Company Name, Work Email, and Password first.', 'warning');
+                      if (s.num > 1 && (!tntName.trim() || !tntEmail.trim())) {
+                        showToast('Fill Company Name and Work Email first.', 'warning');
                         return;
                       }
                       setTntStep(s.num);
@@ -1123,16 +1139,11 @@ export const SuperAdminConsole: React.FC = () => {
 
                       <div className="form-group">
                         <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
-                          Portal Login Password *
+                          Login
                         </label>
-                        <input
-                          type="text"
-                          className="form-control"
-                          value={tntPassword}
-                          onChange={(e) => setTntPassword(e.target.value)}
-                          required
-                          style={{ width: '100%', padding: '9px 12px', borderRadius: '8px' }}
-                        />
+                        <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', lineHeight: 1.45, margin: '8px 0 0' }}>
+                          We’ll email them a link to set their own password. You never see or set it.
+                        </p>
                       </div>
                     </div>
 
@@ -1413,8 +1424,8 @@ export const SuperAdminConsole: React.FC = () => {
                       type="button"
                       className="btn btn-primary"
                       onClick={() => {
-                        if (tntStep === 1 && (!tntName.trim() || !tntEmail.trim() || !tntPassword)) {
-                          showToast('Please enter Company Name, Work Email, and Password.', 'warning');
+                        if (tntStep === 1 && (!tntName.trim() || !tntEmail.trim())) {
+                          showToast('Please enter Company Name and Work Email.', 'warning');
                           return;
                         }
                         setTntStep((tntStep + 1) as 1 | 2 | 3);

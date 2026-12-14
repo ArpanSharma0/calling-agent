@@ -123,6 +123,10 @@ export const LoginPage: React.FC = () => {
           </div>
         </label>
 
+        {authRole === 'tenant' && (
+          <button type="button" className="au-forgot" onClick={() => navigate('/forgot-password')}>Forgot password?</button>
+        )}
+
         <label className="au-check">
           <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
           Keep me signed in on this device

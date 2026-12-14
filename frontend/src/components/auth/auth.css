@@ -143,3 +143,8 @@
 .au-alt-note { margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--muted); letter-spacing: -0.12px; }
 .au-alt-note a { color: var(--blue); text-decoration: none; }
 .au-alt-note a:hover { text-decoration: underline; }
+
+/* Forgot / set password */
+.au-done-icon { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 102, 204, .1); color: var(--blue); margin-bottom: 20px; }
+.au-forgot { display: block; margin: -6px 0 14px auto; border: 0; background: none; padding: 0; color: var(--blue); font-size: 14px; cursor: pointer; letter-spacing: -0.224px; }
+.au-forgot:hover { text-decoration: underline; }

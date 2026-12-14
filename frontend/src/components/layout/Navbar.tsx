@@ -69,6 +69,12 @@ export const Navbar: React.FC = () => {
             <span className="qc-kbd">{isMac ? '⌘' : 'Ctrl'} K</span>
           </button>
 
+          {role === 'tenant' && session?.openedByAdmin && (
+            <span className="qc-chip warn" title={`Opened from the admin console by ${session.openedByAdmin}. Changes here apply to the client's real workspace.`}>
+              Admin view
+            </span>
+          )}
+
           {role === 'tenant' && currentTenant.tenant_id && (
             <button type="button" className={`qc-chip qc-hide-sm ${lowBalance ? 'warn' : ''}`} title="Your credits (1 credit = ₹1). Click to recharge." onClick={() => { setActiveView('credits'); window.scrollTo({ top: 0 }); }} style={{ cursor: 'pointer', font: 'inherit' }}>
               <Wallet />

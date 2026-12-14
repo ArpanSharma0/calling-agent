@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
 import { getSession } from '../../services/api';
+import { CrmConnectors } from './CrmConnectors';
 
 interface EntitlementCatalog {
   features: Record<string, { label: string; desc: string }>;
@@ -34,7 +35,7 @@ interface CrmRequestRow {
   attempts: number;
   max_attempts: number;
   last_error?: string;
-  result?: { summary?: string };
+  result?: { summary?: string; crm_write_back?: string };
   created_at?: string;
 }
 
@@ -112,7 +113,7 @@ export const IntegrationsTab: React.FC = () => {
       }
       if (!res.ok) {
         const d = body?.detail;
-        throw new Error(typeof d === 'string' ? d : d?.message || `Request failed (${res.status})`);
+        throw new Error(typeof d === 'string' ? d : d?.message || body?.message || `Request failed (${res.status})`);
       }
       return body as T;
     },
@@ -405,10 +406,10 @@ export const IntegrationsTab: React.FC = () => {
 
       {/* 2. CRM WEBHOOK */}
       <section className="card" style={{ padding: '22px' }}>
-        <h2 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0 }}>CRM webhook</h2>
+        <h2 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0 }}>CRM integrations</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', margin: '4px 0 0' }}>
-          Send leads from your CRM (HubSpot, Zoho, Salesforce, LeadSquared, Pipedrive or any other). Our AI calls each
-          lead and sends the result back to your CRM.
+          Connect Zoho, LeadSquared, Freshsales, HubSpot, Pipedrive, Bitrix24, Salesforce and more. Our AI calls each new
+          lead and puts the result back in your CRM.
         </p>
 
         {!ent.features.crm_webhook ? (
@@ -444,7 +445,16 @@ export const IntegrationsTab: React.FC = () => {
         ) : (
           crm && (
             <div style={{ marginTop: '18px' }}>
-              <h3 style={{ fontSize: '0.95rem', fontWeight: 700, margin: '0 0 8px' }}>1. Your webhook</h3>
+              <CrmConnectors
+                apiFetch={apiFetch}
+                revealedUrl={newSecret?.webhook_url}
+                hasSecret={crm.has_secret}
+                onGenerate={handleRotateSecret}
+                onCopy={handleCopy}
+                showToast={showToast}
+              />
+
+              <h3 style={{ fontSize: '0.95rem', fontWeight: 700, margin: '28px 0 8px' }}>1. Your webhook</h3>
 
               {newSecret ? (
                 <div>
@@ -743,6 +753,9 @@ export const IntegrationsTab: React.FC = () => {
                           </td>
                           <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)', maxWidth: '380px' }}>
                             {q.result?.summary || ''}
+                            {q.result?.crm_write_back && (
+                              <div style={{ fontSize: '0.76rem', marginTop: '4px' }}>{q.result.crm_write_back}</div>
+                            )}
                           </td>
                           <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                             {(q.created_at || '').slice(0, 16).replace('T', ' ')}

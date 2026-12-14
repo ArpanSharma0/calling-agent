@@ -101,8 +101,10 @@ export const LANDING_SECTIONS: Record<string, string> = {
   '/faq': 'faq',
 };
 
-export function isAuthPath(path: string): 'login' | 'signup' | null {
+export function isAuthPath(path: string): 'login' | 'signup' | 'forgot' | 'set-password' | null {
   if (path === '/login' || path === '/signin') return 'login';
   if (path === '/signup' || path === '/register') return 'signup';
+  if (path === '/forgot-password') return 'forgot';
+  if (path === '/set-password') return 'set-password';
   return null;
 }

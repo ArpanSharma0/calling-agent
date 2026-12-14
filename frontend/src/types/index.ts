@@ -36,6 +36,8 @@ export interface Tenant {
   active_calls?: number;
   total_calls?: number;
   total_airtime_minutes?: number;
+  /** The admin may open this client's workspace from the admin console. */
+  admin_workspace_access?: boolean;
   plan?: string;
   brochure_url?: string;
   brochure_title?: string;

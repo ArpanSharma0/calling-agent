@@ -29,6 +29,8 @@ import { ResellerConsole } from './components/reseller/ResellerConsole';
 import { VoicebotSimulator } from './components/simulator/VoicebotSimulator';
 import { LoginPage } from './components/auth/LoginPage';
 import { SignupPage } from './components/auth/SignupPage';
+import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
+import { SetPasswordPage } from './components/auth/SetPasswordPage';
 import { LandingPage } from './components/landing/LandingPage';
 import {
   CONSOLE_SECTIONS, LANDING_SECTIONS, isAuthPath, navigate, roleBasePath, roleFromPath, usePathname, viewFromPath,
@@ -157,9 +159,11 @@ const PortalShell: React.FC = () => {
   if (path === '/' || LANDING_SECTIONS[path]) return withToasts(<LandingPage />);
 
   const auth = isAuthPath(path);
+  // A password link works even while someone is signed in on this browser: it signs in as the link's client
+  if (auth === 'set-password') return withToasts(<SetPasswordPage />);
   if (auth) {
     if (isAuthenticated) return <Redirect to={home} />;
-    return withToasts(auth === 'login' ? <LoginPage /> : <SignupPage />);
+    return withToasts(auth === 'login' ? <LoginPage /> : auth === 'forgot' ? <ForgotPasswordPage /> : <SignupPage />);
   }
 
   if (!portal) return withToasts(<NotFound signedIn={isAuthenticated} home={home} />);
@@ -245,7 +249,7 @@ const PortalShell: React.FC = () => {
       <ToastContainer />
 
       {isTestCallModalOpen && (
-        <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setIsTestCallModalOpen(false); }}>
+        <div className="modal-backdrop active" onMouseDown={(e) => { if (e.target === e.currentTarget) setIsTestCallModalOpen(false); }}>
           <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="tc-title" style={{ maxWidth: 440, padding: 0, overflow: 'hidden' }}>
             <div style={{ background: 'var(--stage)', padding: '28px 24px 22px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, position: 'relative' }}>
               <button

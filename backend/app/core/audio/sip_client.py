@@ -41,10 +41,14 @@ from app.core.sip_parser import (
 import logging
 from logging.handlers import RotatingFileHandler
 
-LOG_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "sip_debug.log")
+LOG_FILE = os.getenv("SIP_DEBUG_LOG") or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "sip_debug.log")
 
 # Pipe aiortc and aioice logs to bounded rotating sip_debug.log
-file_handler = RotatingFileHandler(LOG_FILE, maxBytes=5 * 1024 * 1024, backupCount=2, encoding="utf-8")
+try:
+    file_handler = RotatingFileHandler(LOG_FILE, maxBytes=5 * 1024 * 1024, backupCount=2, encoding="utf-8")
+except OSError as _e:  # read-only folder (Docker): a debug log must never stop the server from starting
+    print(f"[SIP] Cannot write {LOG_FILE} ({_e}); SIP debug messages go to the console")
+    file_handler = logging.StreamHandler()
 file_handler.setLevel(logging.INFO)
 formatter = logging.Formatter("[%(asctime)s] [%(name)s] %(message)s")
 file_handler.setFormatter(formatter)

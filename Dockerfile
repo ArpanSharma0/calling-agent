@@ -47,6 +47,9 @@ RUN useradd --create-home --uid 10001 qwickcall && mkdir -p /app/data && chown -
     && chmod -R a+rX /opt/hf-cache
 USER qwickcall
 
+# The app folder is read-only for this user, so the SIP debug log goes to the data volume
+ENV SIP_DEBUG_LOG=/app/data/sip_debug.log
+
 # Uploaded brochures live here; mount a persistent volume (e.g. -v qwickcall-data:/app/data) or they are lost on redeploy
 VOLUME ["/app/data"]
 

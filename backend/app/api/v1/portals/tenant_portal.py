@@ -169,6 +169,7 @@ class MessagingSettingsRequest(BaseModel):
     smtp_port: Optional[int] = None
     smtp_user: Optional[str] = None
     smtp_password: Optional[str] = None
+    remove_smtp: bool = False  # the only way to delete saved SMTP details; a blank smtp_host leaves them alone
 
 
 class AssignNumberRequest(BaseModel):
@@ -874,18 +875,19 @@ def update_messaging_settings(req: MessagingSettingsRequest, auth: Dict[str, Any
         if req.email_subject is not None:
             rules["email_subject"] = req.email_subject.strip()
 
-        if req.smtp_host:
+        if req.remove_smtp:
+            rules.pop("smtp", None)
+        elif (req.smtp_host or "").strip():
             # Blank password keeps the stored one (the UI never receives it back)
             new_pwd = (req.smtp_password or "").strip()
-            stored_pwd = (rules.get("smtp") or {}).get("password")
+            stored = rules.get("smtp") or {}
+            stored_pwd = stored.get("password")
             rules["smtp"] = {
                 "host": req.smtp_host.strip(),
-                "port": req.smtp_port or 587,
+                "port": req.smtp_port or stored.get("port") or 587,
                 "user": (req.smtp_user or "").strip(),
                 "password": encrypt_secret(new_pwd) if new_pwd else stored_pwd
             }
-        elif req.smtp_host == "":
-            rules.pop("smtp", None)
 
         if row:
             conn.execute(
@@ -1266,6 +1268,7 @@ def get_tenant_details(tenant_id: str, auth: Dict[str, Any] = Depends(get_curren
         "email_subject": rules.get("email_subject") or f"Your Requested Information & Brochure — {tenant[1]}",
         "has_custom_smtp": bool(rules.get("smtp", {}).get("host")),
         "smtp_host": rules.get("smtp", {}).get("host"),
+        "smtp_port": rules.get("smtp", {}).get("port"),
         "smtp_user": rules.get("smtp", {}).get("user"),
         "knowledge_chunks_count": k_count,
         "total_calls_count": c_count,

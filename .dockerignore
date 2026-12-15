@@ -1,0 +1,17 @@
+# Nothing here may end up in the image
+.git/
+**/.env
+**/.env.*
+**/venv/
+**/node_modules/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/*.log
+**/.DS_Store
+backend/data/
+backend/tests/
+# Built inside Docker from frontend/
+backend/static/assets/
+backend/static/index.html
+backup-*/

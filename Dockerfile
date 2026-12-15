@@ -1,3 +1,12 @@
+# One image for the whole product: builds the dashboard (frontend/), then the API (backend/) that serves it.
+# Build from the repository root: docker compose up -d --build
+FROM node:22-slim AS dashboard
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN BUILD_OUT_DIR=/dashboard npm run build
+
 # Use official lightweight Python 3.11 image
 FROM python:3.11-slim
 
@@ -17,8 +26,9 @@ WORKDIR /app
 
 # Install the exact, tested dependency versions (requirements.txt only has lower bounds, so a rebuild could pull
 # a breaking release of websockets / groq / aiortc / av into production)
-COPY requirements.txt requirements.lock ./
-RUN pip install --no-cache-dir -r requirements.lock
+# The CPU build of torch: the server has no graphics card, and the default one adds several GB of NVIDIA libraries
+COPY backend/requirements.txt backend/requirements.lock ./
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.lock
 
 # Pre-cache HuggingFace SentenceTransformer model weights at build time (prevents startup timeouts)
 # into a shared, world-readable cache so the unprivileged runtime user can load them
@@ -26,10 +36,11 @@ ENV HF_HOME=/opt/hf-cache
 RUN python -c "from sentence_transformers import SentenceTransformer, CrossEncoder; SentenceTransformer('all-MiniLM-L6-v2'); CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')"
 
 # Copy application files
-COPY app/ ./app/
-COPY scripts/ ./scripts/
-COPY static/ ./static/
-COPY make_call.py ./
+COPY backend/app/ ./app/
+COPY backend/scripts/ ./scripts/
+COPY backend/static/ ./static/
+COPY backend/make_call.py ./
+COPY --from=dashboard /dashboard/ ./static/
 
 # Run as an unprivileged user; brochure uploads are written under /app/data
 RUN useradd --create-home --uid 10001 qwickcall && mkdir -p /app/data && chown -R qwickcall /app/data \

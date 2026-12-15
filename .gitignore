@@ -1,0 +1,36 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.sqlite*
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# The built dashboard: made by `npm run build` in frontend/, or by Docker. Never commit it.
+backend/static/assets/
+backend/static/crm-logos/
+backend/static/index.html
+backend/static/favicon.svg
+backend/static/icons.svg
+
+# Uploads and generated files
+backend/data/brochures/
+backend/data/tts_static/
+backup-*/
+
+# OS / IDE / logs
+.DS_Store
+.vscode/
+.idea/
+*.log

@@ -1,6 +1,11 @@
-# The app uses the PostgreSQL and Redis already running, at DATABASE_URL, SYNC_DATABASE_URL and REDIS_URL in .env.
+# Run from the repository root:  docker compose up -d --build
+# Settings and passwords come from backend/.env, which is never committed: copy it to each server by hand.
+#
+# The app uses the PostgreSQL and Redis already running, at DATABASE_URL, SYNC_DATABASE_URL and REDIS_URL in that file.
 # It does not create a database of its own. Run one copy of the app at a time: a second one (for example on a
 # laptop) would register on the same RP Digital line and answer or dial the same calls.
+name: qwickcall
+
 services:
   app:
     build:
@@ -9,7 +14,7 @@ services:
     container_name: qwickcall-app
     restart: unless-stopped
     env_file:
-      - .env
+      - ./backend/.env
     environment:
       - ENVIRONMENT=production
       - PORT=8001

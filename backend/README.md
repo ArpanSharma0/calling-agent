@@ -312,8 +312,8 @@ QwickCall/
 
 Clone repository and activate virtual environment:
 ```bash
-git clone <your-repo-url>
-cd QwickCall
+git clone <your-repo-url> quickcall
+cd quickcall/backend
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
@@ -430,15 +430,9 @@ This validates credentials in `.env`, discovers the active public webhook URL, a
 Build and run the containerized application:
 
 ```bash
-# Build the Docker image
-docker build -t qwickcall:latest .
-
-# Run the container
-docker run -d \
-  --name qwickcall \
-  -p 8001:8001 \
-  --env-file .env \
-  qwickcall:latest
+# From the repository root (builds the dashboard and the API into one image)
+docker compose up -d --build
+docker compose logs -f app
 ```
 
 ---

@@ -390,8 +390,10 @@ if os.path.isdir(_static_dir):
     async def spa_fallback(full_path: str):
         if full_path.startswith("api") or full_path.startswith("docs") or full_path.startswith("openapi") or full_path.startswith("ws") or full_path.startswith("health"):
             raise HTTPException(status_code=404, detail="API route not found.")
-        target_file = os.path.join(_static_dir, full_path)
-        if os.path.isfile(target_file):
+        # Serve only files inside the static folder: a crafted path (../ or a leading /) must not reach other files
+        static_root = os.path.realpath(_static_dir)
+        target_file = os.path.realpath(os.path.join(static_root, full_path))
+        if target_file.startswith(static_root + os.sep) and os.path.isfile(target_file):
             return FileResponse(target_file)
         index_file = os.path.join(_static_dir, "index.html")
         if os.path.isfile(index_file):

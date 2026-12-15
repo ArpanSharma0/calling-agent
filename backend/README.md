@@ -432,7 +432,7 @@ Build and run the containerized application:
 ```bash
 # From the repository root (builds the dashboard and the API into one image)
 docker compose up -d --build
-docker compose logs -f app
+docker compose logs -f qwickcall-app
 ```
 
 ---

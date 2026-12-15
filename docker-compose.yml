@@ -7,7 +7,7 @@
 name: qwickcall
 
 services:
-  app:
+  qwickcall-app:
     build:
       context: .
       dockerfile: Dockerfile

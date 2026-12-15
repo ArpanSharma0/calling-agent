@@ -131,7 +131,10 @@ def test_api_auth_boundaries_and_pages(db, monkeypatch):
 
     import app.main as main
     tc = TestClient(main.app)
-    for path in ("/portal/integrations", "/admin/features"):
+    import os
+    # /admin/features is a dashboard screen: only there once the dashboard is built (npm run build in frontend/)
+    built = os.path.isfile(os.path.join(main._static_dir, "index.html"))
+    for path in ("/portal/integrations", "/admin/features") if built else ("/portal/integrations",):
         page = tc.get(path)
         assert page.status_code == 200 and "<title>" in page.text
 

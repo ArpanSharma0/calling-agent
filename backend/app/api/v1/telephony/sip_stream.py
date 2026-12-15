@@ -553,21 +553,31 @@ async def sip_webrtc_stream_handler(websocket: WebSocket):
             live_stt["call"].close()
             live_stt["call"] = None
 
-    speculative = SpeculativeTranscriber(_stt_for_turn, live_factory=_live_for_turn)
-
-    def _apply_caller_language(user_text: str, detected_lang: str):
-        if not (agent and getattr(agent, "session", None)):
-            return
+    def _caller_language(user_text: str, detected_lang: str) -> str:
         from app.core.voice_agent import detect_language_switch_intent
+        current = agent.session.get("language")
         switch_intent = detect_language_switch_intent(user_text, tenant_id=agent.tenant_id, config=agent.config)
         if switch_intent:
-            agent.session["language"] = switch_intent[0]
-        elif detected_lang:
-            neutral_words = {"hello", "hi", "hey", "ok", "okay", "yes", "yeah", "yep", "hmm", "haan", "ji"}
-            if not (user_text.lower().strip(" .!?") in neutral_words and agent.session.get("language")):
-                agent.session["language"] = detected_lang
-        elif not agent.session.get("language"):
-            agent.session["language"] = "en-IN"
+            return switch_intent[0]
+        neutral_words = {"hello", "hi", "hey", "ok", "okay", "yes", "yeah", "yep", "hmm", "haan", "ji"}
+        if detected_lang and not (user_text.lower().strip(" .!?") in neutral_words and current):
+            return detected_lang
+        return current or "en-IN"
+
+    def _apply_caller_language(user_text: str, detected_lang: str):
+        if agent and getattr(agent, "session", None):
+            agent.session["language"] = _caller_language(user_text, detected_lang)
+
+    def _prepare_early_answer(user_text: str, detected_lang: str):
+        if agent and getattr(agent, "session", None) and not is_speaking:
+            agent.prepare_answer(user_text, _caller_language(user_text, detected_lang))
+
+    def _drop_early_answer():
+        from app.services.ai.llm_service import discard_prepared
+        discard_prepared(call_id)
+
+    speculative = SpeculativeTranscriber(_stt_for_turn, live_factory=_live_for_turn,
+                                         on_early_text=_prepare_early_answer, on_dropped=_drop_early_answer)
 
     async def handle_end_of_turn(audio: bytes, speculation_valid: bool, dictating: bool, eot_time: float):
         """Runs as a task so the media loop keeps reading audio (STT used to be awaited inline)."""
@@ -837,6 +847,7 @@ async def sip_webrtc_stream_handler(websocket: WebSocket):
         traceback.print_exc()
     finally:
         _close_live_stt()
+        _drop_early_answer()
         try:
             if playback_task and not playback_task.done():
                 playback_task.cancel()

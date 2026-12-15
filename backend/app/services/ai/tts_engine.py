@@ -192,6 +192,11 @@ async def _warmup_tts():
             get_graceful_transfer_message("hi-IN"),
             get_inaudible_prompt_message("en-IN"),
             get_inaudible_prompt_message("hi-IN"),
+            # Needed most when the line to the voice provider is bad, so they must not depend on it
+            get_still_unclear_message("en-IN"),
+            get_still_unclear_message("hi-IN"),
+            get_unclear_meaning_message("en-IN"),
+            get_unclear_meaning_message("hi-IN"),
         ]
 
         # Dynamically query active agent greetings from DB
@@ -588,28 +593,32 @@ class SarvamTTSSocketPool:
         return (is_open and now - sock.created < self.MAX_AGE_S and now - sock.last_used < self.MAX_IDLE_S
                 and sock.chars < self.MAX_CHARS)
 
-    async def _connect(self, lang: str, speaker: Optional[str] = None) -> _SarvamSocket:
+    async def _connect(self, lang: str, speaker: Optional[str] = None, open_timeout: float = 4) -> _SarvamSocket:
         url = f"wss://api.sarvam.ai/text-to-speech/ws?model={getattr(settings, 'SARVAM_MODEL', 'bulbul:v3')}&send_completion_event=true"
         ws = await websockets.connect(
             url, additional_headers={"Api-Subscription-Key": settings.SARVAM_API_KEY},
-            ping_interval=15, ping_timeout=10, close_timeout=2, open_timeout=4,
+            ping_interval=15, ping_timeout=10, close_timeout=2, open_timeout=open_timeout,
         )
         await ws.send(json.dumps({"type": "config", "data": {
             "language_code": lang, "speaker": speaker or getattr(settings, "SARVAM_SPEAKER", "ritu"), **_sarvam_voice_params(),
         }}))
         return _SarvamSocket(ws)
 
-    async def acquire(self, lang: str, speaker: Optional[str] = None) -> Tuple[_SarvamSocket, bool]:
-        """Returns (socket, was_warm)."""
+    async def acquire(self, lang: str, speaker: Optional[str] = None, fresh: bool = False) -> Tuple[_SarvamSocket, bool]:
+        """Returns (socket, was_warm). fresh=True skips the pool: after a stall its sockets are probably dead too."""
         key = self._key(lang, speaker)
         idle = self._idle.setdefault(key, [])
+        if fresh:
+            for sock in idle:
+                asyncio.ensure_future(self._close(sock))
+            idle.clear()
         while idle:
             sock = idle.pop()
             if self._fresh(sock):
                 self._schedule_refill(lang, speaker)
                 return sock, True
             asyncio.ensure_future(self._close(sock))
-        sock = await self._connect(lang, speaker)
+        sock = await self._connect(lang, speaker, open_timeout=SARVAM_CONNECT_TIMEOUT_S)
         self._schedule_refill(lang, speaker)
         return sock, False
 
@@ -666,6 +675,11 @@ class SarvamTTSSocketPool:
 
 SARVAM_SOCKET_POOL = SarvamTTSSocketPool()
 
+# Sarvam normally starts speaking in 0.3-0.6 s. These were 7 s and 4 s, tried twice: one stalled connection left the
+# caller in silence for 15 s before the backup voice took over.
+SARVAM_FIRST_AUDIO_TIMEOUT_S = float(os.getenv("SARVAM_FIRST_AUDIO_TIMEOUT_S", "1.5"))
+SARVAM_CONNECT_TIMEOUT_S = float(os.getenv("SARVAM_CONNECT_TIMEOUT_S", "1.5"))
+
 
 async def _stream_sarvam_ws_pcm(clean_text: str, target_sample_rate: int = 8000, language_code: Optional[str] = None,
                                 speaker: Optional[str] = None):
@@ -678,11 +692,12 @@ async def _stream_sarvam_ws_pcm(clean_text: str, target_sample_rate: int = 8000,
 
     lang = language_code or _detect_sarvam_language(clean_text)
     emitted_any = False
+    stalled = False
     for attempt in range(2):
         sock = None
         completed = False
         try:
-            sock, was_warm = await SARVAM_SOCKET_POOL.acquire(lang, speaker)
+            sock, was_warm = await SARVAM_SOCKET_POOL.acquire(lang, speaker, fresh=attempt > 0)
             ws = sock.ws
             await ws.send(json.dumps({"type": "text", "data": {"text": clean_text}}))
             await ws.send(json.dumps({"type": "flush"}))
@@ -693,9 +708,11 @@ async def _stream_sarvam_ws_pcm(clean_text: str, target_sample_rate: int = 8000,
             buffer = bytearray()
             while True:
                 try:
-                    msg = await asyncio.wait_for(ws.recv(), timeout=7.0)
+                    limit = 5.0 if emitted_any else SARVAM_FIRST_AUDIO_TIMEOUT_S
+                    msg = await asyncio.wait_for(ws.recv(), timeout=limit)
                 except asyncio.TimeoutError:
-                    print(f"[TTSEngine] Sarvam WS recv timed out (7.0s) for text '{clean_text[:30]}...'")
+                    stalled = True
+                    print(f"[TTSEngine] Sarvam WS recv timed out ({limit}s) for text '{clean_text[:30]}...'")
                     break
                 data = json.loads(msg)
                 mtype = data.get("type")
@@ -726,6 +743,7 @@ async def _stream_sarvam_ws_pcm(clean_text: str, target_sample_rate: int = 8000,
                 emitted_any = True
                 yield bytes(buffer)
         except Exception as e:  # noqa: BLE001
+            stalled = stalled or isinstance(e, (asyncio.TimeoutError, TimeoutError))
             print(f"[TTSEngine] Sarvam WS streaming exception (attempt {attempt + 1}): {e}")
         finally:
             # Only a socket that finished its utterance cleanly goes back to the pool: one abandoned mid-sentence
@@ -738,6 +756,8 @@ async def _stream_sarvam_ws_pcm(clean_text: str, target_sample_rate: int = 8000,
             return
         # A pooled socket can be silently dead (server-side idle close): retry once on a fresh one.
 
+    if stalled:
+        return  # not answering at all: REST would only add to the silence. The caller of this uses the backup voice.
     print(f"[TTSEngine] Sarvam WS produced no audio for '{clean_text[:30]}...', falling back to REST")
     rest_pcm = await _synthesize_sarvam_rest_pcm(clean_text, target_sample_rate=target_sample_rate, language_code=lang, speaker=speaker)
     if rest_pcm:
@@ -1155,7 +1175,8 @@ async def _cartesia_chunks(clean_text: str, voice_id: Optional[str], target_samp
         yield chunk
 
 
-async def _agent_voice_chunks(clean_text: str, voice_id: str, target_sample_rate: int, language_code: Optional[str]):
+async def _agent_voice_chunks(clean_text: str, voice_id: str, target_sample_rate: int, language_code: Optional[str],
+                              state: Optional[Dict] = None):
     """Speak with the agent's own engine and voice; if that engine yields nothing, Edge finishes the sentence."""
     engine, voice = resolve_agent_voice(voice_id)
     if engine != "edge" and _engine_available(engine):
@@ -1173,6 +1194,8 @@ async def _agent_voice_chunks(clean_text: str, voice_id: str, target_sample_rate
         if emitted:
             return
         _mark_engine_down(engine)
+    if engine != "edge" and state is not None:
+        state["fallback"] = True
     async for chunk in _stream_edge_tts_pcm(clean_text, target_sample_rate=target_sample_rate,
                                             voice=_edge_voice_for(voice_id, clean_text)):
         yield chunk
@@ -1243,7 +1266,7 @@ async def stream_synthesize_pcm(text: str, target_sample_rate: int = 8000, langu
                 yield chunk
             return
         if agent_voice:
-            async for chunk in _agent_voice_chunks(clean_text, voice_id, target_sample_rate, language_code):
+            async for chunk in _agent_voice_chunks(clean_text, voice_id, target_sample_rate, language_code, state=tts_state):
                 yield chunk
             return
         # 1. Primary when elevenlabs: ElevenLabs Streaming Low-Latency PCM
@@ -1291,13 +1314,19 @@ async def stream_synthesize_pcm(text: str, target_sample_rate: int = 8000, langu
         # 2. Primary when sarvam (Production 100% Real Indian Voice): Sarvam AI WebSocket
         # Sarvam only when it is the configured engine (production); development stays on Edge for every language
         if engine == "sarvam" and getattr(settings, "SARVAM_API_KEY", None):
-            sarvam_emitted = False
-            eff_lang = language_code or _detect_sarvam_language(clean_text)
-            async for chunk in _stream_sarvam_ws_pcm(clean_text, target_sample_rate=target_sample_rate, language_code=eff_lang):
-                sarvam_emitted = True
+            if _engine_available("sarvam"):
+                sarvam_emitted = False
+                eff_lang = language_code or _detect_sarvam_language(clean_text)
+                async for chunk in _stream_sarvam_ws_pcm(clean_text, target_sample_rate=target_sample_rate, language_code=eff_lang):
+                    sarvam_emitted = True
+                    yield chunk
+                if sarvam_emitted:
+                    return
+                _mark_engine_down("sarvam")  # so the next sentences don't each wait for it again
+            tts_state["fallback"] = True
+            async for chunk in _stream_edge_tts_pcm(clean_text, target_sample_rate=target_sample_rate):
                 yield chunk
-            if sarvam_emitted:
-                return
+            return
 
         # 3. Primary when edge-tts or production: Microsoft Neural Voice (en-IN-NeerjaNeural)
         if engine in ("edge-tts", "edgetts", "edge_tts", "microsoft") or getattr(settings, "IS_PRODUCTION", False):
@@ -1330,7 +1359,7 @@ async def stream_synthesize_pcm(text: str, target_sample_rate: int = 8000, langu
                 collected_chunks.append(tail_chunk)
             yield tail_chunk
 
-    # Audio Edge spoke in Cartesia's place is not kept under Cartesia's cache key
+    # Audio Edge spoke in another voice's place is not kept under that voice's cache key
     if tts_state.get("fallback"):
         can_cache = False
     if can_cache and collected_chunks:

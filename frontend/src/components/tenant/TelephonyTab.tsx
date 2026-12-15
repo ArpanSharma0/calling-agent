@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { apiClient, mediaStreamUrl } from '../../services/api';
 import type { TelephonyDID } from '../../types';
+import { DoNotCallCard } from './DoNotCallCard';
 
 export const TelephonyTab: React.FC = () => {
   const { currentTenant, refreshTenantDetails, showToast } = useApp();
@@ -411,6 +412,8 @@ force_rport = yes`}
           </div>
         )}
       </div>
+
+      <DoNotCallCard />
     </div>
   );
 };

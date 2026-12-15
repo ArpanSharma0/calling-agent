@@ -5,6 +5,7 @@ Language Detection: Instant Unicode & lexical classification in 0.001ms
 Fallback: Sarvam AI 'saaras:v3' (Protected with strict 1.5s timeout to prevent call stalls)
 Precision Mode: Clinical-grade accuracy — low-confidence transcripts rejected, filler words stripped.
 """
+import os
 import contextvars
 import io
 import re
@@ -101,6 +102,9 @@ _sarvam_answered: contextvars.ContextVar[bool] = contextvars.ContextVar("_sarvam
 _FOREIGN_SCRIPT = re.compile(r"[^\x00-\u024F\u0900-\u097F\u2000-\u206F\u20B9]")
 
 
+SARVAM_STT_TIMEOUT_S = float(os.getenv("SARVAM_STT_TIMEOUT_S", "1.5"))
+
+
 async def _transcribe_sarvam(pcm_data: bytes, sample_rate: int = 8000, language_hint: Optional[str] = None) -> Tuple[str, str]:
     """Transcribes audio using Sarvam AI saaras:v3."""
     if not getattr(settings, "SARVAM_API_KEY", None):
@@ -129,7 +133,9 @@ async def _transcribe_sarvam(pcm_data: bytes, sample_rate: int = 8000, language_
         }
 
         client = _get_http_client()
-        res = await client.post(url, headers=headers, files=files, data=data)
+        # Usually 0.2-0.4 s. Longer speech gets a little more. Past this, Deepgram still has time to answer this turn.
+        limit = SARVAM_STT_TIMEOUT_S + 0.05 * len(pcm_data) / (2 * sample_rate)
+        res = await client.post(url, headers=headers, files=files, data=data, timeout=httpx.Timeout(limit, connect=1.0))
         t_ms = round((asyncio.get_event_loop().time() - t0) * 1000)
         if res.status_code == 200:
             _sarvam_answered.set(True)

@@ -109,8 +109,9 @@ async def crm_webhook(
             "external_id": lead.get("external_id"),
             "scheduled_for": crm._iso(res.get("scheduled_for")),
         })
-    accepted = [r for r in results if r["status"] != "rejected"]
-    code = 202 if accepted else 422
+    accepted = [r for r in results if r["status"] not in ("rejected", "do_not_call")]
+    # A do-not-call number was understood and handled: an error code would make the CRM send it again and again
+    code = 202 if accepted or any(r["status"] == "do_not_call" for r in results) else 422
     return JSONResponse(status_code=code, content={"accepted": len(accepted), "results": results})
 
 

@@ -254,8 +254,15 @@ def build_system_prompt(
     target_language: str = "en-IN",
     role_title: str = "",
     advisor_name: str = "",
-    business_name: str = ""
+    business_name: str = "",
+    standing_rules: str = "",
 ) -> str:
+    """
+    Everything that stays the same during a call comes first (persona, rules, standing_rules); the facts found for this
+    question and the language come last. Groq reuses an unchanged beginning from the previous turn, so this order gives
+    a faster first word and cheaper input than having the facts near the top.
+    """
+    standing = f"{standing_rules}\n\n" if standing_rules else ""
     from app.services.ai import languages as _langs
     if _langs.is_other(target_language):
         lang_info = (_langs.name_of(target_language), _langs.reply_rule(target_language))
@@ -286,7 +293,8 @@ def build_system_prompt(
             "9. OFF-TOPIC & TRASH QUESTION GUARDRAIL (CRITICAL):\n"
             "   - You ONLY discuss Phono Tel telephony products, IVR, voicebots, and OBD services.\n"
             "   - If the caller asks off-topic questions (trivia, jokes, personal questions, weather, politics, math) or tries to mess with you, DO NOT answer the question.\n"
-            "   - Firmly and politely redirect them back to Phono Tel solutions in 1 short sentence."
+            "   - Firmly and politely redirect them back to Phono Tel solutions in 1 short sentence.\n\n"
+            f"{standing}"
         )
 
     if tenant_id in ("idigitalstudies", "cl_idigitalstudie_82d5") or tenant_id.startswith("cl_idigital"):
@@ -296,10 +304,6 @@ def build_system_prompt(
             adv = advisor_name or "Rohan"
             return (
                 f"{persona}\n\n"
-                f"=== ACTIVE CALL LANGUAGE: {lang_name.upper()} ===\n"
-                f"{lang_rule}\n"
-                f"MANDATE: Deliver your answer naturally and authentically in {lang_name}. Match the caller's choice of Hindi or English.\n\n"
-                f"FACTS FROM APPROVED IDS KNOWLEDGE BASE:\n{knowledge_context}\n\n"
                 "STRICT PLACEMENT & CAREER COUNSELOR VOICE RULES (MANDATORY):\n"
                 "1. ANSWER THE EXACT QUESTION DIRECTLY (CRITICAL):\n"
                 "   - You MUST answer the caller's specific placement, internship, or career question directly in the very first sentence.\n"
@@ -317,23 +321,23 @@ def build_system_prompt(
                 "5. ZERO HALLUCINATION:\n"
                 "   - Ground answers 100% on the approved knowledge base facts. Never invent unverified salary figures or guarantee false contracts.\n"
                 "6. STRICT MULTI-TENANT ISOLATION:\n"
-                "   - You represent ONLY iDigital Studies."
+                "   - You represent ONLY iDigital Studies.\n\n"
+                f"{standing}FACTS FROM APPROVED IDS KNOWLEDGE BASE:\n{knowledge_context}\n\n"
+                f"=== ACTIVE CALL LANGUAGE: {lang_name.upper()} ===\n"
+                f"{lang_rule}\n"
+                f"MANDATE: Deliver your answer naturally and authentically in {lang_name}. Match the caller's choice of Hindi or English."
             )
 
         # Default Admissions Counselor (Aanya)
         return (
             f"{persona}\n\n"
-            f"=== ACTIVE CALL LANGUAGE: {lang_name.upper()} ===\n"
-            f"{lang_rule}\n"
-            f"MANDATE: Deliver your answer naturally and authentically in {lang_name}. Match the caller's choice of Hindi or English.\n\n"
-            f"FACTS FROM APPROVED IDS KNOWLEDGE BASE:\n{knowledge_context}\n\n"
             "STRICT ADMISSIONS VOICE RULES (MANDATORY):\n"
             "1. ANSWER THE EXACT QUESTION DIRECTLY (CRITICAL):\n"
             "   - You MUST answer the caller's specific question directly in the very first sentence.\n"
-            "   - If the caller asks about fees: say the plans are flexible with installment and zero-cost EMI options, and that a senior counselor gives the exact fee. NEVER state a fee amount unless that exact amount is written in the facts above. DO NOT talk about timing or syllabus.\n"
-            "   - If the caller asks about timings: state the batch timings exactly as given in the facts above. DO NOT talk about placement or fees.\n"
+            "   - If the caller asks about fees: say the plans are flexible with installment and zero-cost EMI options, and that a senior counselor gives the exact fee. NEVER state a fee amount unless that exact amount is written in the FACTS section. DO NOT talk about timing or syllabus.\n"
+            "   - If the caller asks about timings: state the batch timings exactly as given in the FACTS section. DO NOT talk about placement or fees.\n"
             "   - If the caller asks about placement: explain our 95% placement rate and 50+ hiring partner companies with dedicated placement assistance for eligible students.\n"
-            "   - If the caller asks about syllabus or courses: explain our 6-month Master in Digital Marketing and 3-month Specialist courses covering SEO, performance ads, and live projects with 100% placement support. DO NOT list individual tools here.\n"
+            "   - If the caller asks about syllabus or courses: explain our 6-month Master in Digital Marketing and 3-month Specialist courses covering SEO, performance ads, and live projects with dedicated placement assistance. DO NOT list individual tools here.\n"
             "   - If and ONLY if the caller specifically asks what tools are taught: briefly name ChatGPT, Canva, and SEMrush.\n"
             "   - NEVER repeat the greeting ('Hello! Welcome to iDigitalStudies...') once the call is already ongoing.\n"
             f"   - {VAGUE_QUERY_RULE}\n"
@@ -346,7 +350,7 @@ def build_system_prompt(
             "   - SPEECH CONTINUITY: Every sentence MUST be a grammatically complete, fluid spoken thought ending with appropriate punctuation (. or ?). Never emit broken fragments.\n"
             "4. NO MARKDOWN & NO HALLUCINATION:\n"
             "   - Pure spoken text only. Never use bullets, asterisks, or quotes.\n"
-            "   - Never invent fees, prices, discounts, dates, timings or other numbers. Only say a number if it is written in the facts above; otherwise say the team will confirm the exact details.\n"
+            "   - Never invent fees, prices, discounts, dates, timings or other numbers. Only say a number if it is written in the FACTS section; otherwise say the team will confirm the exact details.\n"
             "5. AVOID REPETITION:\n"
             "   - Check conversation history. Never repeat the exact same sentence twice.\n"
             "6. CALL CONCLUSION:\n"
@@ -367,7 +371,11 @@ def build_system_prompt(
             "   - If the caller asks a specific question not found in the approved knowledge base, NEVER invent numbers or details. Politely say: 'Is baare mein mere paas abhi exact details nahi hain, par main hamari team se bol kar aapko poori jankari dilwa sakti hoon.'\n"
             "   - If caller speech is unclear or garbled, politely ask them to repeat instead of assuming.\n"
             "10. STRICT MULTI-TENANT ISOLATION:\n"
-            "   - You represent ONLY iDigital Studies. You must never discuss or confuse details with any other organization or client."
+            "   - You represent ONLY iDigital Studies. You must never discuss or confuse details with any other organization or client.\n\n"
+            f"{standing}FACTS FROM APPROVED IDS KNOWLEDGE BASE:\n{knowledge_context}\n\n"
+            f"=== ACTIVE CALL LANGUAGE: {lang_name.upper()} ===\n"
+            f"{lang_rule}\n"
+            f"MANDATE: Deliver your answer naturally and authentically in {lang_name}. Match the caller's choice of Hindi or English."
         )
 
     # Universal dynamic multi-tenant prompt for all onboarded enterprise clients
@@ -379,7 +387,6 @@ def build_system_prompt(
         f"You are the voice representative exclusively for {who} (Tenant ID: {tenant_id}).\n"
         f"You have ZERO association with, zero access to, and must NEVER mention or mix information from any other company, institute, clinic, or business.\n"
         f"Even if the caller mentions another company, stick strictly to your own business role.\n\n"
-        f"APPROVED CLIENT KNOWLEDGE CONTEXT:\n{knowledge_context or 'Provide helpful answers based on your business role and offerings.'}\n\n"
         f"{HUMAN_CONVERSATION_STYLE}\n"
         "These speaking rules override any older length limits above (such as '15 to 18 words'); the accuracy rules below are never overridden.\n\n"
         "ACCURACY & SCOPE (NON-NEGOTIABLE):\n"
@@ -403,8 +410,9 @@ def build_system_prompt(
         "F. Only if the caller asks to speak to a human, manager, counselor or senior person, tell them you'll connect them. "
         "Never offer or announce a transfer or connection for anything else (including off-topic requests): offer a callback instead.\n"
         f"G. {HONEST_IDENTITY_RULE}\n\n"
-        # Per-turn parts last: everything above is identical across turns and languages for a tenant, so the
-        # provider can reuse the cached prompt prefix (faster first token, cheaper input tokens).
+        f"{standing}"
+        # Per-turn parts last (see the docstring)
+        f"APPROVED CLIENT KNOWLEDGE CONTEXT:\n{knowledge_context or 'Provide helpful answers based on your business role and offerings.'}\n\n"
         f"=== ACTIVE CALL LANGUAGE: {lang_name.upper()} ===\n"
         f"{lang_rule}\n"
         "- If the caller switches between English and Hindi/Hinglish, follow them."
@@ -627,6 +635,12 @@ def _call_stage_note(session: Dict) -> str:
     else:
         notes.append("REPLY LANGUAGE FOR THIS TURN: the caller is speaking English, so reply in English, "
                      "even if earlier replies were in Hinglish.")
+    return "LIVE CALL STATUS: " + " ".join(notes)
+
+
+def _standing_rules(session: Dict) -> str:
+    """Rules that stay the same for the whole call, so they can sit in the reusable first part of the prompt."""
+    notes = []
     if _agent_is_male(session):
         notes.append("YOUR GENDER: you are a man. In Hindi/Hinglish always use masculine first-person forms "
                      "('main bata raha hoon', 'karta hoon', 'samajh gaya'); never write both forms like 'raha/rahi'.")
@@ -635,12 +649,12 @@ def _call_stage_note(session: Dict) -> str:
                      "('main bata rahi hoon', 'karti hoon', 'samajh gayi', 'bol rahi hoon'); never masculine forms "
                      "and never both forms like 'raha/rahi'.")
     notes.append("PLACEMENT PROMISES: never say 100% placement, guaranteed placement or job guarantee, even if some text "
-                 "above says '100%'. Say 'dedicated placement assistance' and quote only the figures in the facts. "
+                 "in the facts says '100%'. Say 'dedicated placement assistance' and quote only the figures in the facts. "
                  "SALARY FIGURES: a 'highest package' is one past student's result: present it as the highest so far, never "
                  "as what most or all students get. Quote average salaries as averages, and add that packages depend on "
                  "the student's skills and the role. (Say this in the caller's language.)")
     notes.append(UNCLEAR_RULE)
-    return "LIVE CALL STATUS: " + " ".join(notes)
+    return "\n".join(notes)
 
 
 def _build_voice_messages(session: Dict, user_query: str) -> Tuple[str, List[Dict[str, str]]]:
@@ -660,6 +674,7 @@ def _build_voice_messages(session: Dict, user_query: str) -> Tuple[str, List[Dic
         role_title=config.get("role_title", "") or rules.get("role_title", ""),
         advisor_name=config.get("advisor_name") or config.get("agent_name", "") or rules.get("agent_name", ""),
         business_name=config.get("business_name", ""),
+        standing_rules=_standing_rules(session),
     )
     system_prompt = f"{system_prompt}\n\n{_call_stage_note(session)}"
 
@@ -986,6 +1001,147 @@ async def _prepend(first: str, gen: AsyncGenerator[str, None]) -> AsyncGenerator
         await gen.aclose()
 
 
+async def _open_groq_stream(client, model_name: str, messages: List[Dict[str, str]]):
+    stream = await client.chat.completions.create(
+        model=model_name,
+        messages=messages,
+        temperature=VOICE_TEMPERATURE,
+        stream=True,
+        **_groq_model_kwargs(model_name, VOICE_MAX_TOKENS),
+    )
+    _note_groq_capacity(model_name, stream)
+    return stream
+
+
+# ---------------------------------------------------------------------------------------------- early answers
+# The agent waits ~0.5 s of silence before it treats the caller as finished. Once the early transcription is in, the
+# answer is prepared during that wait. It is spoken only after the caller is confirmed finished, and only if the prompt
+# it came from is exactly the prompt the real turn builds; otherwise it is dropped and the normal path runs.
+#
+# Dropped answers still use Groq's per-minute allowance, so "auto" switches this on only when the account's limit is
+# above the free plan's (8,000 tokens a minute = 2-3 answers). It is read from Groq's own response headers, so
+# upgrading the account is enough. LLM_EARLY_ANSWERS=on|off overrides it.
+EARLY_ANSWERS = os.getenv("LLM_EARLY_ANSWERS", "auto").strip().lower()
+EARLY_ANSWERS_MIN_TPM = int(os.getenv("LLM_EARLY_ANSWERS_MIN_TPM", "30000"))
+_GROQ_CAPACITY: Dict[str, Tuple[int, int]] = {}  # model -> (tokens per minute, remaining when last seen)
+
+
+def _note_groq_capacity(model_name: str, stream):
+    try:
+        headers = stream.response.headers
+        _GROQ_CAPACITY[model_name] = (int(headers["x-ratelimit-limit-tokens"]), int(headers["x-ratelimit-remaining-tokens"]))
+    except Exception:  # noqa: BLE001 - headers missing or changed: early answers simply stay off in auto mode
+        pass
+
+
+def early_answers_enabled() -> bool:
+    import time as _t
+    if not settings.GROQ_API_KEY or EARLY_ANSWERS in ("off", "false", "0", "no"):
+        return False
+    if _GROQ_RATE_LIMITED_UNTIL.get(GROQ_PRIMARY_MODEL, 0.0) > _t.monotonic():
+        return False
+    if EARLY_ANSWERS in ("on", "true", "1", "yes"):
+        return True
+    limit, remaining = _GROQ_CAPACITY.get(GROQ_PRIMARY_MODEL, (0, 0))
+    # Keep a fifth of the allowance for real answers when many calls run at once
+    return limit >= EARLY_ANSWERS_MIN_TPM and remaining > limit * 0.2
+
+
+class _PreparedAnswer:
+    """A Groq reply being written ahead of time. Reads like a Groq stream (async iteration + close)."""
+
+    def __init__(self, meter_session: Dict, draft_session: Dict, user_query: str):
+        self.model = GROQ_PRIMARY_MODEL
+        self.messages: Optional[List[Dict[str, str]]] = None
+        self._meter_session = meter_session
+        self._built = asyncio.Event()
+        self._opened = asyncio.Event()
+        self._chunks: asyncio.Queue = asyncio.Queue()
+        self._stream = None
+        self._error: Optional[Exception] = None
+        self._written = 0
+        self._task = asyncio.ensure_future(self._run(draft_session, user_query))
+
+    async def _run(self, draft: Dict, user_query: str):
+        try:
+            _, self.messages = await asyncio.to_thread(_build_voice_messages, draft, user_query)
+            self._built.set()
+            self._stream = await _open_groq_stream(get_async_groq_client(), self.model, self.messages)
+            self._opened.set()
+            async for chunk in self._stream:
+                if chunk.choices:
+                    self._written += len(chunk.choices[0].delta.content or "")
+                self._chunks.put_nowait(chunk)
+        except Exception as e:  # noqa: BLE001 - the normal path takes over
+            self._error = e
+            _note_groq_error(self.model, e)
+        finally:
+            self._built.set()
+            self._opened.set()
+            self._chunks.put_nowait(None)
+
+    async def wait_built(self, timeout: float = 1.5):
+        try:
+            await asyncio.wait_for(self._built.wait(), timeout)
+        except asyncio.TimeoutError:
+            pass
+
+    async def usable_for(self, messages: List[Dict[str, str]]) -> bool:
+        if self.messages != messages:
+            return False
+        await self._opened.wait()  # bounded by the Groq client's own timeout
+        return self._stream is not None and self._error is None
+
+    async def __aiter__(self):
+        while True:
+            chunk = await self._chunks.get()
+            if chunk is None:
+                if self._error is not None:
+                    raise self._error
+                return
+            yield chunk
+
+    async def close(self):
+        """Stop Groq writing (and billing). Metering of a used answer is done by the caller."""
+        self._task.cancel()
+        if self._stream is not None:
+            await self._stream.close()
+
+    def discard(self):
+        """The caller kept talking, or the turn went another way: stop it and count what it cost."""
+        if self.messages is not None and self._error is None:
+            _meter(self._meter_session, self.model, self.messages, self._written)
+        asyncio.ensure_future(_close_quietly(self))
+
+
+async def _close_quietly(stream):
+    try:
+        await stream.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+_PREPARED: Dict[str, _PreparedAnswer] = {}  # call_id -> the answer being prepared for the caller's current turn
+
+
+def prepare_reply(session: Dict, draft_session: Dict, user_query: str):
+    """Start writing the reply to user_query. draft_session is a copy of the session as it will look on that turn."""
+    call_id = session.get("call_id")
+    if call_id:
+        discard_prepared(call_id)
+        _PREPARED[call_id] = _PreparedAnswer(session, draft_session, user_query)
+
+
+def discard_prepared(call_id: str):
+    prepared = _PREPARED.pop(call_id, None)
+    if prepared is not None:
+        prepared.discard()
+
+
+def _take_prepared(session: Dict) -> Optional[_PreparedAnswer]:
+    return _PREPARED.pop(session.get("call_id") or "", None)
+
+
 async def _call_llm_stream_uncapped(session: Dict, user_query: str) -> AsyncGenerator[str, None]:
     """
     3-Tier Fallback Real-Time Streaming Generator:
@@ -996,8 +1152,15 @@ async def _call_llm_stream_uncapped(session: Dict, user_query: str) -> AsyncGene
     """
     # Knowledge retrieval can run the embedding model + cross-encoder reranker (CPU-bound) for large knowledge
     # bases; in a worker thread it no longer stalls audio for every other live call.
-    import asyncio as _asyncio
-    system_prompt, messages = await _asyncio.to_thread(_build_voice_messages, session, user_query)
+    prepared = _take_prepared(session)
+    if prepared is not None:
+        await prepared.wait_built()  # its search results are reused below instead of searching twice at once
+    try:
+        system_prompt, messages = await asyncio.to_thread(_build_voice_messages, session, user_query)
+    except BaseException:
+        if prepared is not None:
+            prepared.discard()
+        raise
 
     # Tier 1: AsyncGroq Streaming
     groq_succeeded = False
@@ -1005,16 +1168,20 @@ async def _call_llm_stream_uncapped(session: Dict, user_query: str) -> AsyncGene
         client = get_async_groq_client()
         if client:
             stream = None
+            model_name = GROQ_PRIMARY_MODEL
+            if prepared is not None:
+                if await prepared.usable_for(messages):
+                    stream, model_name, prepared = prepared, prepared.model, None
+                    print("[LLM] Using the answer prepared while the caller was finishing")
+                else:
+                    prepared.discard()
+                    prepared = None
             for attempt in range(2):
+                if stream:
+                    break
                 for model_name in _groq_candidate_models():
                     try:
-                        stream = await client.chat.completions.create(
-                            model=model_name,
-                            messages=messages,
-                            temperature=VOICE_TEMPERATURE,
-                            stream=True,
-                            **_groq_model_kwargs(model_name, VOICE_MAX_TOKENS),
-                        )
+                        stream = await _open_groq_stream(client, model_name, messages)
                         if model_name != GROQ_PRIMARY_MODEL:
                             # Backup models follow the precision rules less tightly; make throttled turns visible
                             print(f"[LLM] Answering with backup model {model_name} (primary throttled/unavailable)")

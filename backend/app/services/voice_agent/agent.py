@@ -27,6 +27,7 @@ from app.services.messaging.brochure_service import (
     send_brochure
 )
 from app.services.ai.llm_service import call_llm, call_llm_stream
+from app.services.tenant.do_not_call import asked_not_to_be_called
 from app.services.telemetry.summarizer import generate_executive_summary
 
 from app.core.session_store import (
@@ -442,6 +443,7 @@ class VoiceAgent:
             log_transcript(call_id, tenant_id, 0, "agent", greeting_msg)
 
         self.session = get_session(call_id) or {}
+        self.session["call_id"] = call_id
         self.agent_id = self.session.get("agent_id") or agent_id
         self.config = self.session.get("config") or load_tenant_config(tenant_id, agent_id=self.agent_id) or {}
 
@@ -620,6 +622,65 @@ class VoiceAgent:
             return {"response": agent_text, "is_final": True, "state": "COMPLETED", "escalate": False}
         return {"response": agent_text, "is_final": False, "state": "MAIN_LOOP", "escalate": False}
 
+    @staticmethod
+    def _detected_language(user_clean: str, session: Dict[str, Any]) -> Optional[str]:
+        """English vs Hinglish (or another language) from the caller's words; None = keep the current one."""
+        neutral_tokens = {"hello", "hi", "hey", "ok", "okay", "yes", "yeah", "yep", "hmm", "haan", "accha", "ji"}
+        tokens = user_clean.lower().strip().split()
+        giving_details = session.get("state") == "LEAD_CAPTURE" and session.get("lead_step") in ("name", "phone")
+        if giving_details or (len(tokens) == 1 and tokens[0] in neutral_tokens):
+            return None
+        from app.services.ai.languages import caller_language
+        from app.services.ai.tts_engine import _detect_sarvam_language
+        return caller_language(_detect_sarvam_language(user_clean), session.get("language"))
+
+    def prepare_answer(self, user_speech: str, language: Optional[str] = None) -> bool:
+        """
+        The caller has paused but isn't confirmed finished: start writing the answer, without speaking or saving
+        anything. stream_turn uses it only if the real turn ends up with exactly the same prompt. Turns that are
+        answered by a fixed line are skipped, so no AI call is wasted on them.
+        """
+        from app.services.ai import llm_service
+        session = self.session
+        if not llm_service.early_answers_enabled() or session.get("state") not in ("GREETING", "MAIN_LOOP"):
+            return False
+        if (session.get("brochure_context") or {}).get("active"):
+            return False
+        user_clean = apply_stt_corrections(user_speech.strip(), self.config)
+        words = "".join(c for c in user_clean.lower() if c.isalnum() or c.isspace()).strip()
+        from app.core.intent_detector import is_identity_or_bot_query
+        if (not words
+                or detect_language_switch_intent(user_clean, self.tenant_id, self.config)
+                or is_identity_or_bot_query(user_clean) or words in IDENTITY_QUESTIONS
+                or classify_repeat_request(words) == "repeat"
+                or is_farewell_utterance(user_clean, last_agent_message=self._last_agent_message())
+                or is_off_topic_or_troll_query(user_clean) or asked_not_to_be_called(user_clean)
+                or (not session.get("escalation_attempted") and detect_escalation_intent(user_clean))):
+            return False
+        draft = dict(session)
+        draft["history"] = list(session.get("history") or []) + [{"role": "user", "content": user_clean}]
+        draft["language"] = language or session.get("language")
+        draft["language"] = self._detected_language(user_clean, draft) or draft["language"]
+        llm_service.prepare_reply(session, draft, user_clean)
+        return True
+
+    def _stop_calling(self, curr_lang: str) -> str:
+        """The caller asked never to be called again: put their number on this client's Do Not Call list."""
+        from app.services.tenant import do_not_call
+        try:
+            res = do_not_call.add(self.tenant_id, [self.session.get("caller_number")], source="caller_request",
+                                  note=f"Asked on call {self.call_id}")
+            saved = not res["invalid"] and (res["added"] + res["already_listed"]) > 0
+        except Exception as e:  # noqa: BLE001
+            print(f"[VoiceAgent] Could not save do-not-call request on {self.call_id}: {e}")
+            saved = False
+        if saved:
+            return ("I understand. I've removed your number and we won't call you again. Is there anything else?"
+                    if curr_lang.startswith("en") else
+                    "Theek hai. Aapka number hata diya gaya hai, ab aapko hamari taraf se call nahi aayegi. Aur kuch?")
+        return ("I understand. I'll pass this on to the team right away." if curr_lang.startswith("en") else
+                "Theek hai. Ye baat abhi team tak pahuncha di jayegi.")
+
     async def stream_turn(self, user_speech: str, has_filler: bool = False):
         """
         Real-time asynchronous pipelined generator yielding (sentence_text, is_final, state, escalate, esc_num).
@@ -657,18 +718,19 @@ class VoiceAgent:
                 return
         else:
             # Auto-detect language from caller utterance: English vs Hinglish
-            from app.services.ai.tts_engine import _detect_sarvam_language
-            neutral_tokens = {"hello", "hi", "hey", "ok", "okay", "yes", "yeah", "yep", "hmm", "haan", "accha", "ji"}
-            user_tokens = user_clean.lower().strip().split()
-            giving_details = state == "LEAD_CAPTURE" and session.get("lead_step") in ("name", "phone")
-            if not giving_details and not (len(user_tokens) == 1 and user_tokens[0] in neutral_tokens):
-                from app.services.ai.languages import caller_language
-                detected_caller_lang = caller_language(_detect_sarvam_language(user_clean), session.get("language"))
-                if detected_caller_lang:
-                    session["language"] = detected_caller_lang
-                    save_session(self.call_id, session)
+            detected_caller_lang = self._detected_language(user_clean, session)
+            if detected_caller_lang:
+                session["language"] = detected_caller_lang
+                save_session(self.call_id, session)
 
         curr_lang = session.get("language", "en-IN")
+
+        if asked_not_to_be_called(user_clean):
+            import asyncio
+            reply = await asyncio.to_thread(self._stop_calling, curr_lang)
+            self._log_agent(reply)
+            yield (reply, False, session["state"], False, "")
+            return
 
         # Active brochure dispatch flow takes priority
         brochure_ctx = session.get("brochure_context")

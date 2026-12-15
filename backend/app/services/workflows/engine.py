@@ -481,6 +481,9 @@ def _queue_call(run_id: str, tenant_id: str, node: Dict[str, Any], ctx: Dict[str
     call_lead.update(phone=phone, source="workflow", workflow_run_id=run_id)
     res = crm.enqueue_lead(tenant_id, call_lead, cfg, (node["config"].get("agent_id") or None),
                            int(node["config"].get("delay_minutes") or 0))
+    if res.get("status") == "do_not_call":
+        return "done", "Number is on the Do Not Call list, so it was not called", {
+            "branch": "not_completed", "call": call_from_result("cancelled", None)}
     rid = res["request_id"]
     if res.get("duplicate"):
         existing = crm.get_request(rid, tenant_id) or {}

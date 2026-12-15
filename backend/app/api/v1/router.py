@@ -10,7 +10,7 @@ from app.api.v1.portals import tenant_portal, admin_portal, reseller_portal
 from app.api.v1.analytics import analytics
 from app.api.v1.simulator import simulator
 from app.api.v1.integrations import crm_router
-from app.api.v1.portals import entitlements_router, credits_router
+from app.api.v1.portals import entitlements_router, credits_router, do_not_call_router
 from app.api.v1.workflows import router as workflows_router
 
 api_router = APIRouter()
@@ -30,6 +30,7 @@ api_router.include_router(demo_personas.router)  # landing-page sample counselor
 # (plan/feature routes first so their fixed paths win over the portals' parameterised ones)
 api_router.include_router(entitlements_router.admin_router)
 api_router.include_router(entitlements_router.tenant_router)
+api_router.include_router(do_not_call_router.router)
 api_router.include_router(credits_router.router)
 api_router.include_router(tenant_portal.router)
 api_router.include_router(admin_portal.router)

@@ -2,6 +2,7 @@
 RAG Engine — Embedding & Vector Search
 Fast in-memory caching + sentence-transformers (all-MiniLM-L6-v2)
 """
+import os
 import threading
 from collections import OrderedDict
 import json
@@ -9,6 +10,12 @@ import numpy as np
 from typing import List, Dict, Any, Optional
 from sqlalchemy import text
 from app.db.session import sync_engine
+
+# The reranker reads this many tokens of question + chunk. 160 instead of the model's 512 halved its CPU time (249 -> 123 ms
+# per question); over 120 real caller questions it kept all of the old top 3 and 99% of the old top 5.
+RERANK_MAX_TOKENS = int(os.getenv("RERANK_MAX_TOKENS", "160"))
+# A Mac's GPU goes to sleep between questions and took up to 0.3 s to answer the next one; the CPU takes a steady 0.13 s.
+RAG_DEVICE = os.getenv("RAG_DEVICE", "cpu")
 
 _embed_model = None
 _reranker_model = None
@@ -23,7 +30,7 @@ def _get_embed_model():
     try:
         from sentence_transformers import SentenceTransformer
         print("🧠 Pre-loading sentence-transformers all-MiniLM-L6-v2...")
-        _embed_model = SentenceTransformer("all-MiniLM-L6-v2")
+        _embed_model = SentenceTransformer("all-MiniLM-L6-v2", device=RAG_DEVICE)
         print("✅ SentenceTransformer model ready.")
         return _embed_model
     except Exception as e:
@@ -52,7 +59,7 @@ def _get_reranker_model():
     try:
         from sentence_transformers import CrossEncoder
         print("🧠 Pre-loading CrossEncoder (cross-encoder/ms-marco-MiniLM-L-6-v2) for RAG reranking...")
-        _reranker_model = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
+        _reranker_model = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2", max_length=RERANK_MAX_TOKENS, device=RAG_DEVICE)
         print("✅ CrossEncoder reranker ready.")
         return _reranker_model
     except Exception as e:

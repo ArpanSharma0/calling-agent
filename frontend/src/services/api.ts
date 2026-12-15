@@ -13,6 +13,7 @@ import type {
   SystemStatus,
   KnowledgeChunk,
   AnalyticsMetrics,
+  DoNotCallList,
 } from '../types';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
@@ -819,6 +820,30 @@ export const apiClient = {
     } catch (e: any) {
       return { success: false, message: e?.message || 'Network error while assigning the number.' };
     }
+  },
+
+  // Do Not Call list: numbers the AI agent must never ring
+  async getDoNotCall(tenantId: string, search = ''): Promise<DoNotCallList> {
+    const q = new URLSearchParams({ tenant_id: tenantId, search });
+    const res = await authFetch(`${API_BASE}/api/v1/tenant/do-not-call?${q}`, { headers: getAuthHeader() });
+    if (!res.ok) throw new Error(await errorText(res, 'Couldn’t load the Do Not Call list'));
+    return res.json();
+  },
+
+  async addDoNotCall(tenantId: string, phones: string[]): Promise<{ added: number; already_listed: number; invalid: string[] }> {
+    const res = await authFetch(`${API_BASE}/api/v1/tenant/do-not-call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({ tenant_id: tenantId, phones }),
+    });
+    if (!res.ok) throw new Error(await errorText(res, 'Couldn’t add those numbers'));
+    return res.json();
+  },
+
+  async removeDoNotCall(tenantId: string, phone: string): Promise<void> {
+    const q = new URLSearchParams({ tenant_id: tenantId, phone });
+    const res = await authFetch(`${API_BASE}/api/v1/tenant/do-not-call?${q}`, { method: 'DELETE', headers: getAuthHeader() });
+    if (!res.ok) throw new Error(await errorText(res, 'Couldn’t remove that number'));
   },
 
   async unassignNumber(tenantId: string, phoneNumber: string): Promise<boolean> {

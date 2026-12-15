@@ -124,6 +124,8 @@ def _sqlite_engine(monkeypatch):
         c.commit()
     monkeypatch.setattr(crm, "sync_engine", eng)
     monkeypatch.setattr(crm, "read_engine", eng)
+    from app.services.tenant import do_not_call
+    do_not_call.ensure_table(eng)
     return eng
 
 

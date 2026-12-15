@@ -1,5 +1,6 @@
 """Jumbled caller speech (conference rooms, several voices) is never interpreted: the agent asks once, then suggests a
 quieter place or a callback. The model signals it with UNCLEAR_AUDIO; the marker itself is never spoken or shown."""
+import pytest
 import asyncio
 
 from app.services.ai import llm_service as L
@@ -39,8 +40,15 @@ def test_english_and_chat_variants_never_show_the_marker():
     assert "UNCLEAR" not in chat[0] and "write it again" in chat[0]
 
 
-def test_rule_is_in_every_turn_prompt():
-    note = L._call_stage_note({"language": "hi-IN"})
+def _prompt(monkeypatch, tenant="acme", **session):
+    """The instructions the AI really receives for a turn."""
+    monkeypatch.setattr(L, "_prepare_grounded_knowledge_context", lambda *a, **k: "FACT-123")
+    return L._build_voice_messages({"tenant_id": tenant, "language": "hi-IN", **session}, "fees kitni hai")[0]
+
+
+@pytest.mark.parametrize("tenant", ["acme", "idigitalstudies", "phonotel"])
+def test_rule_is_in_every_turn_prompt(monkeypatch, tenant):
+    note = _prompt(monkeypatch, tenant)
     assert L.UNCLEAR_MARKER in note and "NOISY LINE CHECK" in note
 
 
@@ -58,11 +66,11 @@ def test_gender_and_placement_promises_are_corrected():
     assert "90% success rate" in L._fix_reply("90% success rate hai.", female)        # real figures untouched
 
 
-def test_gender_and_promise_rules_are_in_the_turn_prompt():
-    note = L._call_stage_note({"language": "hi-IN", "config": {"voice_id": "bulbul:ritu"}})
+def test_gender_and_promise_rules_are_in_the_turn_prompt(monkeypatch):
+    note = _prompt(monkeypatch, config={"voice_id": "bulbul:ritu"})
     assert "you are a woman" in note and "never say 100% placement" in note
 
 
-def test_salary_rule_separates_highest_from_average():
-    note = L._call_stage_note({"language": "hi-IN", "config": {"voice_id": "bulbul:ritu"}})
+def test_salary_rule_separates_highest_from_average(monkeypatch):
+    note = _prompt(monkeypatch, config={"voice_id": "bulbul:ritu"})
     assert "highest package" in note and "never as what most or all students get" in note

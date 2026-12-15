@@ -329,7 +329,13 @@ def next_allowed_time(cfg: Dict[str, Any], now_utc: Optional[datetime] = None) -
 
 def enqueue_lead(tenant_id: str, lead: Dict[str, Any], cfg: Dict[str, Any], agent_id: Optional[str] = None,
                  delay_minutes: int = 0) -> Dict[str, Any]:
-    """Creates (or de-duplicates) a call request. Returns {request_id, status, scheduled_for, duplicate}."""
+    """
+    Creates (or de-duplicates) a call request. Returns {request_id, status, scheduled_for, duplicate}.
+    A number on the client's Do Not Call list is not queued: status "do_not_call", request_id None.
+    """
+    from app.services.tenant import do_not_call
+    if do_not_call.is_blocked(tenant_id, lead["phone"], engine=sync_engine):
+        return {"request_id": None, "status": "do_not_call", "scheduled_for": None, "duplicate": False}
     now = datetime.utcnow()
     with sync_engine.connect() as conn:
         # Idempotency: CRMs retry webhooks and fire on every update; one active call per lead.
@@ -542,6 +548,11 @@ async def _process_once():
             await asyncio.to_thread(_update, rid, status="cancelled", last_error="CRM calling is not enabled on this plan")
             send_callback_async(rid, "call.failed")
             continue
+        from app.services.tenant import do_not_call
+        if await asyncio.to_thread(do_not_call.is_blocked, tid, phone):  # added to the list after it was queued
+            await asyncio.to_thread(_update, rid, status="cancelled", last_error="Number is on the Do Not Call list")
+            send_callback_async(rid, "call.failed")
+            continue
         day_cap = tent["limits"].get("max_outbound_calls_per_day")
         if day_cap is not None and await asyncio.to_thread(ent.count, tid, "max_outbound_calls_per_day") >= day_cap:
             await asyncio.to_thread(_update, rid, next_attempt_at=datetime.utcnow() + timedelta(hours=1),
@@ -606,6 +617,8 @@ async def crm_call_worker(interval_s: float = 5.0):
 def ensure_table():
     from app.db.models import CrmCallRequest
     CrmCallRequest.__table__.create(bind=sync_engine, checkfirst=True)
+    from app.services.tenant import do_not_call
+    do_not_call.ensure_table()
 
 
 def start_worker():

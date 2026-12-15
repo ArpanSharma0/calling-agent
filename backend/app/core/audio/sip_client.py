@@ -1079,6 +1079,10 @@ class AsteriskSipClient:
         Initiates an outbound SIP call via RP Digital Asterisk PBX with WebRTC AI voice bridge.
         call_context (e.g. CRM lead details) is handed to the voice agent when the call connects.
         """
+        # Last gate before the phone line: every outgoing call passes here, whichever feature asked for it
+        from app.services.tenant import do_not_call
+        if await asyncio.to_thread(do_not_call.is_blocked, tenant_id, target_phone):
+            raise do_not_call.DoNotCall("This number is on the Do Not Call list. The call was not placed.")
         if not self.can_present(caller_id):
             raise CallerIdNotOnExtension(caller_id_problem(caller_id, self))
         if not self.ws or not self.is_running or not self.is_registered:

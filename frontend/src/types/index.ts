@@ -194,3 +194,8 @@ export interface SystemStatus {
   exotel_configured?: boolean;
   default_escalation_number?: string;
 }
+
+export interface DoNotCallList {
+  total: number;
+  numbers: { phone: string; source: string | null; note: string | null; created_at: string | null }[];
+}

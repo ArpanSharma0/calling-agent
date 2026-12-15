@@ -147,6 +147,10 @@ async def make_outbound_call(
             detail=f"Call rejected: {bal_msg}. Please top up your wallet in the portal to continue."
         )
 
+    from app.services.tenant import do_not_call
+    if await asyncio.to_thread(do_not_call.is_blocked, tenant_id, target):
+        raise HTTPException(status_code=403, detail="This number is on your Do Not Call list, so the call was not placed.")
+
     from app.core.audio.sip_client import get_asterisk_sip_client
     tenant_did = await asyncio.to_thread(get_tenant_did, tenant_id, "rpdigital") or settings.RPDIGITAL_DID_NUMBER or "+917935486072"
     sip_client = get_asterisk_sip_client(tenant_did)

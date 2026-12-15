@@ -216,6 +216,17 @@ def _ignore_result(task: "asyncio.Task"):
         task.exception()  # mark any error as seen so asyncio doesn't log "exception never retrieved"
 
 
+async def _within(task: asyncio.Task, timeout: float):
+    """Like asyncio.wait_for, but returns on time even if the task is slow to cancel. wait_for waits for the cancelled
+    request to finish closing its connection, which on a dead network can hold up the whole turn."""
+    done, _ = await asyncio.wait({task}, timeout=timeout)
+    if not done:
+        task.add_done_callback(_ignore_result)
+        task.cancel()
+        raise asyncio.TimeoutError()
+    return task.result()
+
+
 # Every early transcription is billed, used or not. A caller who pauses again and again mid-sentence would have the same
 # growing audio billed each time, so after this many wasted ones the turn is transcribed once, at its end (~0.3 s later).
 MAX_WASTED_PER_TURN = _env_int("STT_MAX_WASTED_PER_TURN", 2)
@@ -224,7 +235,12 @@ MAX_WASTED_PER_TURN = _env_int("STT_MAX_WASTED_PER_TURN", 2)
 class SpeculativeTranscriber:
     """Starts STT on the speculative snapshot and reuses it at end-of-turn when the caller didn't resume."""
 
-    def __init__(self, transcribe: TranscribeFn, timeout_s: float = 3.0, live_factory=None):
+    def __init__(self, transcribe: TranscribeFn, timeout_s: float = 3.0, live_factory=None, on_early_text=None,
+                 on_dropped=None):
+        # on_early_text(text, lang): the early transcription is in and the caller is still silent, so the answer can be
+        # prepared. on_dropped(): the caller kept talking, so whatever was prepared no longer applies.
+        self._on_early_text = on_early_text
+        self._on_dropped = on_dropped
         self._transcribe = transcribe
         self._task: Optional[asyncio.Task] = None
         self.timeout_s = timeout_s
@@ -278,9 +294,27 @@ class SpeculativeTranscriber:
         self.invalidate()
         if self._wasted_this_turn >= MAX_WASTED_PER_TURN:
             return
-        self._task = asyncio.ensure_future(self._transcribe(audio, dictating))
+        self._task = task = asyncio.ensure_future(self._transcribe(audio, dictating))
+        if self._on_early_text is not None and not dictating:
+            task.add_done_callback(self._early_text_ready)
+
+    def _early_text_ready(self, task: asyncio.Task):
+        # Not the current task any more: the caller resumed, or the turn already ended and is being answered
+        if task is not self._task or task.cancelled() or task.exception() is not None:
+            return
+        result = task.result()
+        if result and result[0] and len(result[0].strip()) > 1:
+            try:
+                self._on_early_text(*result)
+            except Exception as e:  # noqa: BLE001 - only a head start; the normal path still answers
+                print(f"[TurnTaking] Early answer skipped: {e}")
+
+    def _drop_early(self):
+        if self._on_dropped is not None:
+            self._on_dropped()
 
     def invalidate(self):
+        self._drop_early()
         # Let an outdated speculative request finish in the background instead of cancelling it: cancelling an
         # in-flight HTTP request closes its connection, and the next transcription then paid ~1 s to reconnect.
         # The audio is billed either way; only the result is ignored.
@@ -303,9 +337,11 @@ class SpeculativeTranscriber:
                 print(f"[TurnTaking] Live STT failed ({e}); using one-shot transcription")
         task, self._task = self._task, None
         self._wasted_this_turn = 0
+        if not speculation_valid:
+            self._drop_early()
         if speculation_valid and task is not None:
             try:
-                result = await asyncio.wait_for(task, timeout=self.timeout_s)
+                result = await _within(task, self.timeout_s)
                 if result and result[0]:
                     self.reused += 1
                     return result
@@ -316,7 +352,7 @@ class SpeculativeTranscriber:
         elif task is not None and not task.done():
             task.add_done_callback(_ignore_result)  # don't cancel: keeps the STT connection warm (see invalidate)
         try:
-            return await asyncio.wait_for(self._transcribe(audio, dictating), timeout=self.timeout_s)
+            return await _within(asyncio.ensure_future(self._transcribe(audio, dictating)), self.timeout_s)
         except asyncio.TimeoutError:
             print(f"[TurnTaking] STT timed out after {self.timeout_s}s")
         except Exception as e:  # noqa: BLE001

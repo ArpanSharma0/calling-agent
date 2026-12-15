@@ -43,6 +43,8 @@ def db(tmp_path, monkeypatch):
     with eng.begin() as conn:
         for s in SCHEMA:
             conn.execute(text(s))
+    from app.services.tenant import do_not_call
+    do_not_call.ensure_table(eng)
     monkeypatch.setattr(engine, "sync_engine", eng)
     monkeypatch.setattr(crm, "sync_engine", eng)
     monkeypatch.setattr(crm, "read_engine", eng)

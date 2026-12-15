@@ -745,6 +745,7 @@ export const apiClient = {
           email_subject: data.email_subject,
           has_custom_smtp: data.has_custom_smtp,
           smtp_host: data.smtp_host,
+          smtp_port: data.smtp_port,
           smtp_user: data.smtp_user,
         };
       }
@@ -991,6 +992,7 @@ export const apiClient = {
     smtp_port?: number;
     smtp_user?: string;
     smtp_password?: string;
+    remove_smtp?: boolean;
   }): Promise<{ success: boolean; message: string; settings?: any }> {
     try {
       const res = await authFetch(`${API_BASE}/api/v1/tenant/messaging-settings`, {
@@ -999,7 +1001,7 @@ export const apiClient = {
         body: JSON.stringify(data),
       });
       const json = await res.json();
-      return { success: res.ok, message: json.message || 'Settings updated', settings: json.settings };
+      return { success: res.ok, message: json.message || json.detail || (res.ok ? 'Settings updated' : 'Failed to save settings'), settings: json.settings };
     } catch (e: any) {
       return { success: false, message: e.message || 'Failed to update messaging settings' };
     }

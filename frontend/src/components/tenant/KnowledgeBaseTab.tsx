@@ -21,6 +21,7 @@ export const KnowledgeBaseTab: React.FC = () => {
   const [replyToEmail, setReplyToEmail] = useState('');
   const [emailSubject, setEmailSubject] = useState('');
   const [showSmtpSettings, setShowSmtpSettings] = useState(false);
+  const [hasSavedSmtp, setHasSavedSmtp] = useState(false);
   const [smtpHost, setSmtpHost] = useState('');
   const [smtpPort, setSmtpPort] = useState<number>(587);
   const [smtpUser, setSmtpUser] = useState('');
@@ -44,7 +45,7 @@ export const KnowledgeBaseTab: React.FC = () => {
 
     // Auto-save settings first if host and user are specified
     if (showSmtpSettings && smtpHost && smtpUser) {
-      await apiClient.updateMessagingSettings({
+      const saved = await apiClient.updateMessagingSettings({
         tenant_id: currentTenant.tenant_id,
         brochure_url: brochureUrl.trim(),
         brochure_title: brochureTitle.trim(),
@@ -57,6 +58,13 @@ export const KnowledgeBaseTab: React.FC = () => {
         smtp_user: smtpUser.trim(),
         smtp_password: smtpPassword.trim(),
       });
+      if (!saved.success) {
+        setIsTestingSmtp(false);
+        setTestResult({ success: false, message: `Could not save the SMTP details: ${saved.message}` });
+        return;
+      }
+      setHasSavedSmtp(true);
+      setSmtpPassword('');
     }
 
     const res = await apiClient.testSmtpConnection(currentTenant.tenant_id, dest);
@@ -90,13 +98,11 @@ export const KnowledgeBaseTab: React.FC = () => {
       setSmtpHost((prev) => (!prev || prev.includes('gmail') ? 'smtp.zoho.com' : prev));
       setSmtpPort(587);
       setAutoDetectedNote('Zoho Mail (Port 587)');
-    } else if (val.includes('465') || val.includes('ssl')) {
+    } else if (val.includes('hostinger')) {
       setSmtpPort(465);
-      setAutoDetectedNote('SSL Direct (Port 465)');
-    } else {
-      setSmtpPort(587);
-      setAutoDetectedNote('Standard TLS (Port 587)');
+      setAutoDetectedNote('Hostinger SSL (Port 465)');
     }
+    // Unknown provider: keep the port the client chose
   };
   const [brochureMode, setBrochureMode] = useState<'external' | 'upload'>('external');
 
@@ -116,15 +122,24 @@ export const KnowledgeBaseTab: React.FC = () => {
       setEmailSubject(details.email_subject || `Your Requested Information & Brochure — ${details.name || "Company"}`);
       setSmtpHost(details.smtp_host || '');
       setSmtpUser(details.smtp_user || '');
-      if (details.has_custom_smtp) {
-        setShowSmtpSettings(true);
-      }
+      const port = details.smtp_port || 587;
+      setSmtpPort(port);
+      setAutoDetectedNote(details.has_custom_smtp ? `Saved: Port ${port}` : 'Auto: Port 587');
+      setSmtpPassword('');
+      setHasSavedSmtp(!!details.has_custom_smtp);
+      setShowSmtpSettings(!!details.has_custom_smtp);
     }
     setIsLoading(false);
   };
 
   const handleSaveMessagingSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Hidden or blank SMTP fields are left out, so saving this page never deletes saved SMTP details
+    const sendSmtp = showSmtpSettings && !!smtpHost.trim();
+    if (showSmtpSettings && !smtpHost.trim() && (hasSavedSmtp || smtpPassword.trim())) {
+      showToast(hasSavedSmtp ? 'SMTP Host is blank. Fill it in, or use "Remove SMTP" to delete the saved details.' : 'Please fill in the SMTP Host.', 'error');
+      return;
+    }
     setIsSavingMessaging(true);
     showToast('Saving brochure & sender email settings...', 'info');
     const res = await apiClient.updateMessagingSettings({
@@ -135,17 +150,39 @@ export const KnowledgeBaseTab: React.FC = () => {
       sender_email: senderEmail.trim(),
       reply_to_email: replyToEmail.trim(),
       email_subject: emailSubject.trim(),
-      smtp_host: showSmtpSettings ? smtpHost.trim() : '',
-      smtp_port: showSmtpSettings ? (smtpPort || 587) : undefined,
-      smtp_user: showSmtpSettings ? smtpUser.trim() : '',
-      smtp_password: showSmtpSettings ? smtpPassword.trim() : '',
+      smtp_host: sendSmtp ? smtpHost.trim() : undefined,
+      smtp_port: sendSmtp ? (smtpPort || 587) : undefined,
+      smtp_user: sendSmtp ? smtpUser.trim() : undefined,
+      smtp_password: sendSmtp ? smtpPassword.trim() : undefined,
     });
     setIsSavingMessaging(false);
     if (res.success) {
+      if (sendSmtp) {
+        setHasSavedSmtp(true);
+        setSmtpPassword('');
+      }
       showToast('Brochure & Email settings updated! Callers will now receive this brochure & sender branding.', 'success');
     } else {
       showToast(res.message || 'Failed to save settings', 'error');
     }
+  };
+
+  const handleRemoveSmtp = async () => {
+    if (!window.confirm('Remove the saved SMTP details? Brochure emails will stop until new details are added.')) return;
+    const res = await apiClient.updateMessagingSettings({ tenant_id: currentTenant.tenant_id, remove_smtp: true });
+    if (!res.success) {
+      showToast(res.message || 'Failed to remove SMTP details', 'error');
+      return;
+    }
+    setHasSavedSmtp(false);
+    setSmtpHost('');
+    setSmtpPort(587);
+    setSmtpUser('');
+    setSmtpPassword('');
+    setAutoDetectedNote('Auto: Port 587');
+    setTestResult(null);
+    setShowSmtpSettings(false);
+    showToast('SMTP details removed.', 'success');
   };
 
   const handleUploadBrochureFile = async (file: File) => {
@@ -375,10 +412,10 @@ export const KnowledgeBaseTab: React.FC = () => {
                   if (!replyToEmail || replyToEmail === senderEmail) {
                     setReplyToEmail(val);
                   }
-                  if (!smtpUser || smtpUser === senderEmail) {
+                  if (!hasSavedSmtp && (!smtpUser || smtpUser === senderEmail)) {
                     setSmtpUser(val);
                   }
-                  autoDetectSmtp(val);
+                  if (!hasSavedSmtp) autoDetectSmtp(val);
                 }}
                 placeholder="e.g. support@yourcompany.com"
                 className="form-control"
@@ -414,14 +451,26 @@ export const KnowledgeBaseTab: React.FC = () => {
                   Every tenant provides their own SMTP credentials. Outbound brochure emails and call follow-ups are strictly dispatched using your credentials.
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={() => setShowSmtpSettings(!showSmtpSettings)}
-                style={{ fontSize: '0.75rem', padding: '4px 10px' }}
-              >
-                {showSmtpSettings ? 'Hide SMTP Options' : 'Configure Dedicated SMTP'}
-              </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {showSmtpSettings && hasSavedSmtp && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={handleRemoveSmtp}
+                    style={{ fontSize: '0.75rem', padding: '4px 10px', color: '#B91C1C' }}
+                  >
+                    Remove SMTP
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() => setShowSmtpSettings(!showSmtpSettings)}
+                  style={{ fontSize: '0.75rem', padding: '4px 10px' }}
+                >
+                  {showSmtpSettings ? 'Hide SMTP Options' : hasSavedSmtp ? 'Show SMTP Options' : 'Configure Dedicated SMTP'}
+                </button>
+              </div>
             </div>
 
             {showSmtpSettings && (
@@ -489,7 +538,7 @@ export const KnowledgeBaseTab: React.FC = () => {
                       type="password"
                       value={smtpPassword}
                       onChange={(e) => setSmtpPassword(e.target.value)}
-                      placeholder="16-character app password (stored encrypted)"
+                      placeholder={hasSavedSmtp ? 'Saved. Leave blank to keep it' : 'App password (stored encrypted)'}
                       className="form-control"
                     />
                   </div>

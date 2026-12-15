@@ -47,6 +47,7 @@ export interface Tenant {
   email_subject?: string;
   has_custom_smtp?: boolean;
   smtp_host?: string;
+  smtp_port?: number;
   smtp_user?: string;
 }
 

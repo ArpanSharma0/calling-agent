@@ -37,14 +37,6 @@ def init_database():
                 ALTER TABLE tenant_phone_numbers ALTER COLUMN sip_password TYPE VARCHAR(256);
                 ALTER TABLE phone_number_pool ALTER COLUMN sip_password TYPE VARCHAR(256);
                 ALTER TABLE calls ADD COLUMN IF NOT EXISTS agent_id VARCHAR(64);
-                -- Our own provider cost per call (internal, never shown to clients); read by scripts/cost_report.py
-                CREATE TABLE IF NOT EXISTS call_costs (
-                    call_id VARCHAR(128) PRIMARY KEY,
-                    tenant_id VARCHAR(128),
-                    duration_seconds FLOAT, tts_cost FLOAT, stt_cost FLOAT, groq_cost FLOAT, total_cost FLOAT,
-                    tts_billed_chars INTEGER, stt_seconds FLOAT, llm_tokens INTEGER, voice_engine VARCHAR(32),
-                    created_at TIMESTAMP
-                );
                 ALTER TABLE calls ADD COLUMN IF NOT EXISTS summary TEXT;
                 ALTER TABLE calls ADD COLUMN IF NOT EXISTS primary_concern VARCHAR(255);
                 ALTER TABLE calls ADD COLUMN IF NOT EXISTS caller_sentiment VARCHAR(64);
@@ -62,6 +54,8 @@ def init_database():
                 UPDATE tenants SET rate_per_min = 5.0 WHERE rate_per_min IS NULL;
             """))
             conn.commit()
+        from app.services.telemetry.call_cost import ensure_table as ensure_call_costs
+        ensure_call_costs()
         print("✅ Schema migrations applied for agents, calls, and tenants tables.")
 
         # Seed / secure the Platform SuperAdmin and Demo Reseller (never with default credentials)

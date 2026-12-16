@@ -99,6 +99,8 @@ async def lifespan(app: FastAPI):
         from app.db.session import sync_engine
         for _model in (CreditTransaction, CreditOrder, PasswordLink):
             await asyncio.to_thread(_model.__table__.create, bind=sync_engine, checkfirst=True)
+        from app.services.telemetry.call_cost import ensure_table as ensure_call_costs
+        await asyncio.to_thread(ensure_call_costs)
     except Exception as e:
         print(f"⚠️ Credits / password link tables startup warning: {e}")
 

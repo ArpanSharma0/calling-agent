@@ -84,3 +84,19 @@ def verdict(per_min: float) -> str:
     if per_min > TARGET + BAND:
         return "ABOVE the target range"
     return "below the target range" if per_min < TARGET - BAND else "on target"
+
+
+def ensure_table():
+    """Our own provider cost per call (internal, never shown to clients); read by scripts/cost_report.py."""
+    from sqlalchemy import text
+    from app.db.session import sync_engine
+    with sync_engine.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS call_costs (
+                call_id VARCHAR(128) PRIMARY KEY,
+                tenant_id VARCHAR(128),
+                duration_seconds FLOAT, tts_cost FLOAT, stt_cost FLOAT, groq_cost FLOAT, total_cost FLOAT,
+                tts_billed_chars INTEGER, stt_seconds FLOAT, llm_tokens INTEGER, voice_engine VARCHAR(32),
+                created_at TIMESTAMP
+            )
+        """))

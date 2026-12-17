@@ -3,7 +3,7 @@ import type { UserRole } from '../../types';
 
 /**
  * Client-side routing. URL map:
- *   /                     landing page (also /pricing, /product, /how-it-works, /try, /faq → that section)
+ *   /                     landing page; its sections are /#pricing, /#product, /#how-it-works, /#try, /#faq, /#counselors
  *   /login, /signup       authentication
  *   /app[/<screen>]       client workspace
  *   /admin[/<section>]    platform admin console
@@ -12,7 +12,7 @@ import type { UserRole } from '../../types';
 export const PUBLIC_ROUTE_EVENT = 'qc:route';
 
 export function navigate(path: string, opts: { replace?: boolean; keepScroll?: boolean } = {}) {
-  const current = window.location.pathname + window.location.search;
+  const current = window.location.pathname + window.location.search + window.location.hash;
   if (current !== path) {
     if (opts.replace) window.history.replaceState({}, '', path);
     else window.history.pushState({}, '', path);
@@ -92,14 +92,14 @@ export function roleFromPath(path: string): UserRole | null {
   return null;
 }
 
-export const LANDING_SECTIONS: Record<string, string> = {
-  '/counselors': 'counselors',
-  '/product': 'product',
-  '/how-it-works': 'how',
-  '/try': 'try',
-  '/pricing': 'pricing',
-  '/faq': 'faq',
-};
+/** Landing page sections. Each is the element id on the page and the #hash in the URL. */
+export const LANDING_SECTIONS = ['counselors', 'how-it-works', 'product', 'try', 'pricing', 'faq'];
+
+/** Old links such as /pricing (the sections used to be paths) → '/#pricing'. */
+export function legacySectionPath(path: string): string | null {
+  const id = path.slice(1);
+  return LANDING_SECTIONS.includes(id) ? `/#${id}` : null;
+}
 
 export function isAuthPath(path: string): 'login' | 'signup' | 'forgot' | 'set-password' | null {
   if (path === '/login' || path === '/signin') return 'login';

@@ -51,6 +51,9 @@
 .au-input input:focus { border-color: var(--blue-focus); box-shadow: 0 0 0 4px rgba(0, 113, 227, .15); }
 .au-eye { position: absolute; right: 8px; width: 36px; height: 36px; border: 0; background: none; border-radius: 8px; display: grid; place-items: center; color: #86868b; cursor: pointer; }
 .au-eye:hover { color: var(--ink); background: rgba(0, 0, 0, .04); }
+.au-code input { padding: 0 16px; height: 60px; text-align: center; font-size: 28px; font-weight: 600; letter-spacing: 12px; text-indent: 12px; font-variant-numeric: tabular-nums; }
+.au-code input::placeholder { color: #d2d2d7; }
+.au-switch button:disabled { color: var(--muted); cursor: default; text-decoration: none; }
 .au-pw-hint { display: block; font-size: 13px; color: var(--muted); margin-top: 6px; }
 .au-pw-hint.ok { color: #1d7d3c; }
 .au-check { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink); margin: 4px 0 20px; cursor: pointer; letter-spacing: -0.224px; }

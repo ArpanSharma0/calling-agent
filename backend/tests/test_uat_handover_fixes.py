@@ -69,6 +69,7 @@ def test_self_signup_is_trial_with_empty_wallet_even_if_enterprise_requested(tmp
     monkeypatch.setattr(tenant_portal, "sync_engine", engine)
     monkeypatch.setattr(tenant_portal, "read_engine", engine)
     monkeypatch.setattr(tenant_portal.ent, "assign_plan_for_new_tenant", lambda tid, plan, **kw: plans.append(plan))
+    monkeypatch.setattr("app.services.tenant.email_codes.check", lambda *a: True)  # see test_email_codes.py
 
     r = client.post("/api/v1/tenant/register", json={
         "business_name": "UAT Clinic", "email": "uat-clinic@example.com", "password": "Str0ng-Passw0rd!",

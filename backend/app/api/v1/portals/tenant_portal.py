@@ -46,6 +46,7 @@ def _alias_query(sql: str):
     return text(sql).bindparams(bindparam("tids", expanding=True))
 
 
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE_RE = re.compile(r"^\+?[0-9]{10,15}$")
 
 
@@ -145,6 +146,7 @@ class TenantRegisterRequest(BaseModel):
     plan: str = "starter"  # starter | growth | enterprise
     telephony_mode: str = "master_pool"  # master_pool | byoc
     did_number: Optional[str] = None  # Optional RP Digital DID provided by enterprise
+    code: str = ""  # the 6-digit code from POST /register/code
 
 
 class TelephonySettingsRequest(BaseModel):
@@ -233,14 +235,36 @@ class LeadCreateRequest(BaseModel):
 # -----------------------------------------------------------------------------
 # 1. Tenant Registration & Demo Login (DID-based Multi-Tenant Model)
 # -----------------------------------------------------------------------------
+class SignupCodeRequest(BaseModel):
+    email: str
+
+
+@router.post("/register/code")
+def send_signup_code(req: SignupCodeRequest, request: Request):
+    """Sign-up, step 1: emails a 6-digit code that /register needs, so nobody can sign up with someone else's address."""
+    from app.services.tenant import account_links
+    rate_limit_request(request, "signup_code", limit=10, window_seconds=3600)
+    email = (req.email or "").strip().lower()
+    if not _EMAIL_RE.match(email) or len(email) > 255:
+        raise HTTPException(status_code=400, detail="A valid email address is required.")
+    with sync_engine.connect() as conn:
+        if conn.execute(text("SELECT 1 FROM tenants WHERE LOWER(email) = :email"), {"email": email}).fetchone():
+            raise HTTPException(status_code=409, detail="An account with this email already exists. Please sign in instead.")
+    enforce_rate_limit(f"signup_code_email:{email}", limit=5, window_seconds=3600)
+    if not account_links.send_signup_code(email):
+        raise HTTPException(status_code=503, detail="We couldn't send the code right now. Please try again in a few minutes.")
+    return {"status": "success", "message": f"We sent a 6-digit code to {email}."}
+
+
 @router.post("/register")
 def register_tenant(req: TenantRegisterRequest, request: Request):
     """
-    Self-serve registration for a new brand/vendor.
+    Self-serve registration for a new brand/vendor. Needs the code emailed by /register/code.
     The Tenant UID is derived from the DID allocated to it from the platform pool.
     A requested did_number is honoured only if that number is currently available in the pool.
     """
-    rate_limit_request(request, "tenant_register", limit=5, window_seconds=3600)
+    from app.services.tenant import email_codes
+    rate_limit_request(request, "tenant_register", limit=20, window_seconds=3600)  # mistyped codes count too
 
     business_name = (req.business_name or "").strip()
     email = (req.email or "").strip().lower()
@@ -285,6 +309,10 @@ def register_tenant(req: TenantRegisterRequest, request: Request):
                 assigned_did = pool_row[0]
             else:
                 assigned_did = f"+9173{uuid.uuid4().int % 10**8:08d}"
+
+        # Last check before anything is written: a correct code is spent here
+        if not email_codes.check(email_codes.SIGNUP, email, req.code):
+            raise HTTPException(status_code=400, detail="That code is wrong or has expired. Check it, or ask for a new one.")
 
         # 2. Assign Tenant UID by their DID number
         clean_digits = "".join(filter(str.isdigit, assigned_did))
@@ -374,15 +402,31 @@ class ForgotPasswordRequest(BaseModel):
 
 @router.post("/password/forgot")
 def forgot_password(req: ForgotPasswordRequest, request: Request, background: BackgroundTasks):
-    """Emails a password reset link. The answer is the same whether or not the email has an account, and the
+    """Emails a 6-digit reset code. The answer is the same whether or not the email has an account, and the
     email is sent in the background so the response time doesn't give it away either."""
     from app.services.tenant import account_links
     email = (req.email or "").strip().lower()
     rate_limit_request(request, "password_forgot", limit=5, window_seconds=900)
     if "@" in email and len(email) <= 255:
-        enforce_rate_limit(f"password_forgot_email:{email}", limit=3, window_seconds=3600)
-        background.add_task(account_links.send_reset, email)  # runs after the response is sent
-    return {"status": "success", "message": "If that email has a QwickCall account, a reset link is on its way."}
+        enforce_rate_limit(f"password_forgot_email:{email}", limit=5, window_seconds=3600)
+        background.add_task(account_links.send_reset_code, email)  # runs after the response is sent
+    return {"status": "success", "message": "If that email has a QwickCall account, a 6-digit code is on its way."}
+
+
+class ResetCodeRequest(BaseModel):
+    email: str
+    code: str
+
+
+@router.post("/password/verify-code")
+def verify_reset_code(req: ResetCodeRequest, request: Request):
+    """Forgot password, step 2: swaps the emailed code for a one-time token that /password/set accepts."""
+    from app.services.tenant import account_links
+    rate_limit_request(request, "password_code", limit=20, window_seconds=900)
+    token = account_links.exchange_reset_code((req.email or "").strip().lower()[:255], req.code)
+    if not token:
+        raise HTTPException(status_code=400, detail="That code is wrong or has expired. Check it, or ask for a new one.")
+    return {"token": token}
 
 
 @router.get("/password/link")

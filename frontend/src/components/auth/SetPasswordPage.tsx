@@ -5,7 +5,7 @@ import { apiClient } from '../../services/api';
 import { AuthShell } from './AuthShell';
 import { navigate } from '../landing/router';
 
-/** Opened from the welcome email (new client) or a reset email: choose a password, then go straight in. */
+/** Opened from the welcome email (new client) or after a forgot-password code: choose a password, then go straight in. */
 export const SetPasswordPage: React.FC = () => {
   const { completeLogin, showToast } = useApp();
   const token = new URLSearchParams(window.location.search).get('token') || '';
@@ -54,7 +54,7 @@ export const SetPasswordPage: React.FC = () => {
         <div className="au-form">
           <h1>This link has expired.</h1>
           <p className="au-sub">{invalid}</p>
-          <button type="button" className="au-submit" onClick={() => navigate('/forgot-password')}>Send me a new link</button>
+          <button type="button" className="au-submit" onClick={() => navigate('/forgot-password')}>Get a code by email</button>
           <p className="au-switch"><button type="button" onClick={() => navigate('/login')}>Back to sign in</button></p>
         </div>
       ) : !info ? (

@@ -194,7 +194,37 @@ export const apiClient = {
     return login('/api/v1/tenant/login', { username, password }, remember, 'Invalid tenant credentials');
   },
 
-  /** Forgot password: always "ok" for a well-formed request, whether or not the email has an account. */
+  /** Sign-up step 1: emails a 6-digit code to this address. */
+  async sendSignupCode(email: string): Promise<{ ok: boolean; message: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/tenant/register/code`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      if (res.ok) return { ok: true, message: '' };
+      return { ok: false, message: await errorText(res, 'Couldn’t send the code') };
+    } catch (e: any) {
+      return { ok: false, message: e?.message || 'Network connection failed' };
+    }
+  },
+
+  /** Forgot password step 2: the emailed code becomes a one-time token for the set-password page. */
+  async verifyResetCode(email: string, code: string): Promise<{ ok: true; token: string } | { ok: false; message: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/tenant/password/verify-code`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code }),
+      });
+      if (res.ok) return { ok: true, token: (await res.json()).token };
+      return { ok: false, message: await errorText(res, 'That code is wrong or has expired') };
+    } catch (e: any) {
+      return { ok: false, message: e?.message || 'Network connection failed' };
+    }
+  },
+
+  /** Forgot password step 1: emails a code. Always "ok" for a well-formed request, whether or not the email has an account. */
   async forgotPassword(email: string): Promise<{ ok: boolean; message: string }> {
     try {
       const res = await fetch(`${API_BASE}/api/v1/tenant/password/forgot`, {
@@ -203,7 +233,7 @@ export const apiClient = {
         body: JSON.stringify({ email }),
       });
       if (res.ok) return { ok: true, message: '' };
-      return { ok: false, message: await errorText(res, 'Couldn’t send the link') };
+      return { ok: false, message: await errorText(res, 'Couldn’t send the code') };
     } catch (e: any) {
       return { ok: false, message: e?.message || 'Network connection failed' };
     }
@@ -239,13 +269,13 @@ export const apiClient = {
     }
   },
 
-  /** Public self sign-up: creates a trial workspace, then signs the new client in. */
-  async registerTenant(businessName: string, email: string, password: string): Promise<{ ok: true; session: SessionInfo; data: any } | { ok: false; message: string }> {
+  /** Sign-up step 2: with the right emailed code, creates a trial workspace and signs the new client in. */
+  async registerTenant(businessName: string, email: string, password: string, code: string): Promise<{ ok: true; session: SessionInfo; data: any } | { ok: false; message: string }> {
     try {
       const res = await fetch(`${API_BASE}/api/v1/tenant/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ business_name: businessName, email, password }),
+        body: JSON.stringify({ business_name: businessName, email, password, code }),
       });
       if (!res.ok) return { ok: false, message: await errorText(res, 'Couldn’t create your account') };
       return login('/api/v1/tenant/login', { username: email, password }, true, 'Account created. Please sign in.');

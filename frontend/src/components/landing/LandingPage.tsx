@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../services/api';
 import { useApp } from '../../context/AppContext';
-import { LANDING_SECTIONS, navigate, roleBasePath, usePathname } from './router';
+import { LANDING_SECTIONS, navigate, roleBasePath } from './router';
 import { PhoneRender } from './PhoneRender';
 import type { CallLine } from './PhoneRender';
 import './landing.css';
@@ -1361,12 +1361,9 @@ const CaseCarousel: React.FC = () => {
 };
 
 /* ── Page ─────────────────────────────────────────────────────────────────── */
-const SECTION_PATH: Record<string, string> = Object.fromEntries(Object.entries(LANDING_SECTIONS).map(([p, id]) => [id, p]));
-
 export const LandingPage: React.FC = () => {
   const { isAuthenticated, session } = useApp();
   const dashboard = roleBasePath(session?.role || 'tenant');
-  const path = usePathname();
   const [menu, setMenu] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   useReveal();
@@ -1374,18 +1371,20 @@ export const LandingPage: React.FC = () => {
 
   const go = (id: string) => {
     setMenu(false);
-    navigate(SECTION_PATH[id] || '/', { keepScroll: true });
-    scrollToId(id);
+    navigate(`/#${id}`, { keepScroll: true });
+    // The open mobile menu pushes the page down: let it close first, or the scroll lands that much too far
+    setTimeout(() => scrollToId(id), menu ? 60 : 0);
   };
+  // Opened with a section in the URL (/#pricing): the page isn't rendered yet when the browser looks for it
   useEffect(() => {
-    const id = LANDING_SECTIONS[path];
-    if (!id) return;
+    const id = window.location.hash.slice(1);
+    if (!LANDING_SECTIONS.includes(id)) return;
     const t = setTimeout(() => scrollToId(id), 60);
     return () => clearTimeout(t);
-  }, [path]);
+  }, []);
 
   const nav = [
-    { id: 'counselors', label: 'Counselors' }, { id: 'how', label: 'How it works' }, { id: 'product', label: 'Product' }, { id: 'try', label: 'Try it' },
+    { id: 'counselors', label: 'Counselors' }, { id: 'how-it-works', label: 'How it works' }, { id: 'product', label: 'Product' }, { id: 'try', label: 'Try it' },
     { id: 'pricing', label: 'Pricing' }, { id: 'faq', label: 'FAQ' },
   ];
   const primaryCta = () => navigate(isAuthenticated ? dashboard : '/signup');
@@ -1440,7 +1439,7 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* How it works (light, pinned phone) */}
-      <section className="lp-tile" id="how">
+      <section className="lp-tile" id="how-it-works">
         {/* Not zoomed on large screens: it holds the pinned phone, which uses viewport units */}
         <div className="lp-wrap lp-wrap-free">
           <div className="lp-center lp-head sc-rise" data-scrub>
@@ -1562,7 +1561,7 @@ export const LandingPage: React.FC = () => {
       <footer className="lp-footer">
         <div className="lp-wrap">
           <div className="lp-footer-cols">
-            <div><b>Product</b><button type="button" onClick={() => go('product')}>Features</button><button type="button" onClick={() => go('how')}>How it works</button><button type="button" onClick={() => go('pricing')}>Pricing</button></div>
+            <div><b>Product</b><button type="button" onClick={() => go('product')}>Features</button><button type="button" onClick={() => go('how-it-works')}>How it works</button><button type="button" onClick={() => go('pricing')}>Pricing</button></div>
             <div><b>Get started</b><button type="button" onClick={() => navigate('/signup')}>Create account</button><button type="button" onClick={() => navigate('/login')}>Sign in</button><button type="button" onClick={() => go('try')}>Try the demo</button></div>
             <div><b>Use cases</b>{CASES.slice(0, 4).map((c) => <span key={c.t}>{c.t}</span>)}</div>
             <div><b>Contact</b><a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a><button type="button" onClick={() => go('faq')}>FAQ</button></div>

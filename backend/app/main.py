@@ -92,12 +92,12 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"⚠️ Redis Semantic Cache startup warning: {e}")
 
-    # Credits ledger, Razorpay orders and password links: created if missing, so a fresh database works
+    # Credits ledger, Razorpay orders, password links and email codes: created if missing, so a fresh database works
     # (init_database() is not run at startup, and call billing writes the ledger in the same transaction)
     try:
-        from app.db.models import CreditTransaction, CreditOrder, PasswordLink
+        from app.db.models import CreditTransaction, CreditOrder, EmailCode, PasswordLink
         from app.db.session import sync_engine
-        for _model in (CreditTransaction, CreditOrder, PasswordLink):
+        for _model in (CreditTransaction, CreditOrder, PasswordLink, EmailCode):
             await asyncio.to_thread(_model.__table__.create, bind=sync_engine, checkfirst=True)
         from app.services.telemetry.call_cost import ensure_table as ensure_call_costs
         await asyncio.to_thread(ensure_call_costs)

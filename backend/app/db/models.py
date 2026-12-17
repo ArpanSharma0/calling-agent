@@ -201,6 +201,20 @@ class PasswordLink(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class EmailCode(Base):
+    """A 6-digit code emailed at sign-up or after a forgotten password. Only an HMAC of it is stored."""
+    __tablename__ = "email_codes"
+
+    code_id = Column(String(32), primary_key=True)
+    purpose = Column(String(16), nullable=False)       # signup, reset
+    email = Column(String(255), nullable=False, index=True)
+    code_hash = Column(String(64), nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class CreditOrder(Base):
     """A Razorpay order for an online credit recharge. Credits are added once, when it is paid."""
     __tablename__ = "credit_orders"

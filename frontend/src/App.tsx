@@ -33,7 +33,7 @@ import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { SetPasswordPage } from './components/auth/SetPasswordPage';
 import { LandingPage } from './components/landing/LandingPage';
 import {
-  CONSOLE_SECTIONS, LANDING_SECTIONS, isAuthPath, navigate, roleBasePath, roleFromPath, usePathname, viewFromPath,
+  CONSOLE_SECTIONS, isAuthPath, legacySectionPath, navigate, roleBasePath, roleFromPath, usePathname, viewFromPath,
 } from './components/landing/router';
 import { initials } from './components/layout/navModel';
 
@@ -156,7 +156,9 @@ const PortalShell: React.FC = () => {
   );
 
   // Public pages: the landing page is always at /, whether or not you are signed in
-  if (path === '/' || LANDING_SECTIONS[path]) return withToasts(<LandingPage />);
+  if (path === '/') return withToasts(<LandingPage />);
+  const section = legacySectionPath(path);
+  if (section) return <Redirect to={section} />;
 
   const auth = isAuthPath(path);
   // A password link works even while someone is signed in on this browser: it signs in as the link's client
